@@ -82,10 +82,64 @@ var (
 		"right to work in malaysia", "on-site only", "onsite only",
 	}
 
-	// Expand these slugs anytime you see a remote-friendly company on these ATS platforms
-	greenhouseBoards = []string{"gitlab", "supabase", "vercel", "cloudflare", "canonical", "automattic"}
-	ashbyBoards      = []string{"posthog", "linear", "cal", "resend", "trigger", "neon", "raycast"}
-	leverBoards      = []string{"prisma", "fly", "retool", "n8n"}
+	greenhouseBoards = []string{
+		// Verified global / remote-first tech & dev-tools
+		"gitlab",            // GitLab (all-remote)
+		"canonical",         // Canonical (home-based worldwide)
+		"remotecom",         // Remote.com (globally remote)
+		"automatticcareers", // Automattic / WordPress (globally distributed)
+		"grafanalabs",       // Grafana Labs (remote-first)
+		"vercel",            // Vercel (Next.js / TS core stack)
+		"netlify",           // Netlify (fully distributed)
+		"cloudflare",        // Cloudflare (global engineering hubs + remote)
+		"planetscale",       // PlanetScale (remote Postgres/MySQL)
+		"mattermost",        // Mattermost (remote-first Go/React/TS)
+		"elastic",           // Elastic (distributed)
+		"sourcegraph91",     // Sourcegraph (note the "91" suffix)
+		"webflow",           // Webflow (remote-first)
+		"bitwarden",         // Bitwarden (remote-first)
+		"tailscale",         // Tailscale (Go/TS, distributed)
+		"datadog",           // Datadog (observability / backend)
+		"figma",             // Figma (TS/product engineering)
+	}
+
+	ashbyBoards = []string{
+		// Verified global-remote & modern TS / Node / Go startups
+		"supabase",     // Supabase (moved from Greenhouse -> Ashby; hires globally)
+		"railway",      // Railway (explicitly Global remote)
+		"resend",       // Resend (TS / Next.js / React)
+		"Linear",       // Linear (capitalized slug)
+		"n8n",          // n8n (moved to Ashby; TypeScript / Node.js)
+		"triggerdev",   // Trigger.dev (TypeScript / Node.js)
+		"buffer",       // Buffer (fully remote worldwide)
+		"zapier",       // Zapier (all-remote, includes APAC)
+		"duck-duck-go", // DuckDuckGo (remote worldwide)
+		"clerk",        // Clerk (100% remote, TS / Next.js)
+		"circle",       // Circle (fully remote worldwide)
+		"deel",         // Deel (global remote hiring)
+		"clickhouse",   // ClickHouse (also hosts Langfuse TS/Python openings)
+		"elevenlabs",   // ElevenLabs (fast-growing AI, global remote)
+		"replit",       // Replit (AI / dev tools)
+		"Mintlify",     // Mintlify (capitalized slug)
+		"convex-dev",   // Convex (TS / backend platform)
+		"inngest",      // Inngest (Go + TypeScript / Next.js)
+		"wynd-labs",    // Wynd Labs (fully remote TS / Go / Playwright, EST overlap)
+		"dash0",        // Dash0 (React / TS / Go observability)
+		"duna",         // Duna (Node.js / TS / Postgres)
+		"dtact",        // DTACT (Go / Rust remote contractor)
+		"airwallex",    // Airwallex (APAC / global fintech)
+		"lumilens",     // Lumilens (Singapore)
+		"bjakcareer",   // BJAK (SEA / Malaysia)
+		"notion",       // Notion
+		"perplexity",   // Perplexity
+		"kraken",       // Kraken (remote-first)
+		"ramp",         // Ramp
+		"anyone-ai",    // Anyone AI
+		"10xteam",      // 10x Team
+	}
+
+	// Keep empty until you spot an active jobs.lever.co/<slug> company
+	leverBoards = []string{}
 )
 
 const (
@@ -553,7 +607,8 @@ func fetchAshby(board string) []Job {
 	}
 	var out []Job
 	for _, it := range resp.Jobs {
-		if !it.IsRemote {
+		locLower := strings.ToLower(it.Location)
+		if !it.IsRemote && !strings.Contains(locLower, "remote") && !strings.Contains(locLower, "global") && !strings.Contains(locLower, "anywhere") {
 			continue
 		}
 		out = append(out, Job{
