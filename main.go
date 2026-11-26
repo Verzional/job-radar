@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"math/rand"
 	"net/http"
 	"os"
 	"regexp"
@@ -198,6 +199,10 @@ func main() {
 		j.MatchedTech = matched
 		candidates = append(candidates, j)
 	}
+
+	rand.Shuffle(len(candidates), func(i, j int) {
+		candidates[i], candidates[j] = candidates[j], candidates[i]
+	})
 
 	fmt.Printf("Stage-1 survivors: %d new jobs to triage.\n", len(candidates))
 
