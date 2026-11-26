@@ -62,7 +62,10 @@ var (
 		"qa ", "quality assurance", "sdet", "test engineer",
 		"data scientist", "data engineer", "machine learning", "ml engineer",
 		"security engineer", "embedded", "firmware", "blockchain", "web3", "solidity",
-		"sales", "marketing", "designer", "recruiter", "support",
+		"sales", "marketing", "designer", "recruiter", "support", 
+		"ruby", "rails", "(java)", "java ", "spring", "kotlin",
+		"c++", "c#", ".net", "(rust)", "rust ", "scala", "elixir",
+		"salesforce", "sap ", "servicenow", "wordpress", "drupal",
 	}
 
 	// Reject immediately if found anywhere in title + location + description.
@@ -525,7 +528,7 @@ func sendDiscordDigest(webhookURL string, jobs []Job) error {
 // --- Job Source Fetchers ---
 
 func fetchRemotive() []Job {
-	body, err := getBytes("[https://remotive.com/api/remote-jobs?category=software-dev&limit=100](https://remotive.com/api/remote-jobs?category=software-dev&limit=100)")
+	body, err := getBytes("https://remotive.com/api/remote-jobs?category=software-dev&limit=100")
 	if err != nil {
 		return nil
 	}
@@ -552,7 +555,7 @@ func fetchRemotive() []Job {
 }
 
 func fetchHimalayas() []Job {
-	body, err := getBytes("[https://himalayas.app/jobs/api?limit=100](https://himalayas.app/jobs/api?limit=100)")
+	body, err := getBytes("https://himalayas.app/jobs/api?limit=100")
 	if err != nil {
 		return nil
 	}
@@ -593,7 +596,7 @@ func fetchHimalayas() []Job {
 }
 
 func fetchJobicy() []Job {
-	body, err := getBytes("[https://jobicy.com/api/v2/remote-jobs?count=50&industry=dev](https://jobicy.com/api/v2/remote-jobs?count=50&industry=dev)")
+	body, err := getBytes("https://jobicy.com/api/v2/remote-jobs?count=50&industry=dev")
 	if err != nil {
 		return nil
 	}
