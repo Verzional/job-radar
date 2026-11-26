@@ -156,7 +156,7 @@ func main() {
 	geminiKey := strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
 	geminiModel := strings.TrimSpace(os.Getenv("GEMINI_MODEL"))
 	if geminiModel == "" {
-		geminiModel = "gemini-2.5-flash"
+		geminiModel = "gemini-3.8-flash"
 	}
 	includeStretch := strings.ToLower(os.Getenv("INCLUDE_STRETCH")) != "false"
 
@@ -328,7 +328,9 @@ Description:
 		},
 		"generationConfig": map[string]any{
 			"responseMimeType": "application/json",
-			"temperature":      0.1,
+			"thinkingConfig": map[string]any{
+				"thinkingLevel": "LOW",
+			},
 		},
 	}
 
