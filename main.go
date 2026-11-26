@@ -27,14 +27,16 @@ type Job struct {
 }
 
 type TriageResult struct {
+	ID      int    `json:"id"`
 	Verdict string `json:"verdict"` // APPLY, STRETCH, SKIP
 	Reason  string `json:"reason"`
 }
 
 var (
-	htmlTagRe = regexp.MustCompile(`<[^>]*>`)
-	spaceRe   = regexp.MustCompile(`\s+`)
-	client    = &http.Client{Timeout: 20 * time.Second}
+	htmlTagRe    = regexp.MustCompile(`<[^>]*>`)
+	spaceRe      = regexp.MustCompile(`\s+`)
+	client       = &http.Client{Timeout: 20 * time.Second}
+	geminiClient = &http.Client{Timeout: 60 * time.Second}
 
 	// Target role keywords (must match at least one in the title)
 	roleKeywords = []string{
@@ -143,9 +145,10 @@ var (
 )
 
 const (
-	seenPath     = "seen.json"
-	maxLLMPerRun = 25
-	seenTTL      = 90 * 24 * time.Hour
+	seenPath         = "seen.json"
+	batchSize        = 10
+	maxBatchesPerRun = 5
+	seenTTL          = 90 * 24 * time.Hour
 )
 
 func main() {
@@ -179,49 +182,68 @@ func main() {
 
 	fmt.Printf("Fetched %d total listings across all sources.\n", len(allJobs))
 
+	var candidates []Job
 	var matches []Job
-	llmCalls := 0
 	nowStr := time.Now().UTC().Format(time.RFC3339)
 
 	for _, j := range allJobs {
 		if j.URL == "" || seen[j.URL] != "" {
 			continue
 		}
-
 		ok, matched := stage1Filter(j)
 		if !ok {
 			seen[j.URL] = nowStr
 			continue
 		}
 		j.MatchedTech = matched
+		candidates = append(candidates, j)
+	}
 
-		if geminiKey != "" {
-			if llmCalls >= maxLLMPerRun {
-				// Leave remaining Stage-1 matches unseen so the next run picks them up
-				continue
-			}
-			if llmCalls > 0 {
-				time.Sleep(4 * time.Second) // Stay well under free-tier RPM limits
-			}
-			llmCalls++
+	fmt.Printf("Stage-1 survivors: %d new jobs to triage.\n", len(candidates))
 
-			res, err := triageWithGemini(geminiKey, geminiModel, j)
-			if err != nil {
-				fmt.Printf("Gemini error on %s (%s): %v — leaving unseen for next run\n", j.Company, j.Title, err)
-				continue
-			}
-			seen[j.URL] = nowStr
-			j.Verdict = strings.ToUpper(strings.TrimSpace(res.Verdict))
-			j.Reason = strings.TrimSpace(res.Reason)
-
-			if j.Verdict == "APPLY" || (includeStretch && j.Verdict == "STRETCH") {
-				matches = append(matches, j)
-			}
-		} else {
+	llmCalls := 0
+	if geminiKey == "" {
+		for _, j := range candidates {
 			seen[j.URL] = nowStr
 			j.Verdict = "APPLY"
 			j.Reason = "Passed Stage-1 keyword & blocker filter"
 			matches = append(matches, j)
+		}
+	} else {
+		for i := 0; i < len(candidates) && llmCalls < maxBatchesPerRun; i += batchSize {
+			end := i + batchSize
+			if end > len(candidates) {
+				end = len(candidates)
+			}
+			batch := candidates[i:end]
+
+			if llmCalls > 0 {
+				time.Sleep(5 * time.Second)
+			}
+			llmCalls++
+
+			results, quotaHit, err := triageBatchWithGemini(geminiKey, geminiModel, batch)
+			if err != nil {
+				fmt.Printf("Gemini batch %d failed: %v\n", llmCalls, err)
+				if quotaHit {
+					fmt.Println("Daily quota exhausted — stopping further Gemini calls for this run.")
+					break
+				}
+				continue
+			}
+
+			for idx, j := range batch {
+				res, ok := results[idx]
+				if !ok {
+					continue
+				}
+				seen[j.URL] = nowStr
+				j.Verdict = strings.ToUpper(strings.TrimSpace(res.Verdict))
+				j.Reason = strings.TrimSpace(res.Reason)
+				if j.Verdict == "APPLY" || (includeStretch && j.Verdict == "STRETCH") {
+					matches = append(matches, j)
+				}
+			}
 		}
 	}
 
@@ -295,13 +317,18 @@ func stage1Filter(j Job) (bool, []string) {
 	return true, matched
 }
 
-func triageWithGemini(apiKey, model string, j Job) (TriageResult, error) {
-	desc := cleanText(j.Description)
-	if len(desc) > 5500 {
-		desc = desc[:5500]
+func triageBatchWithGemini(apiKey, model string, batch []Job) (map[int]TriageResult, bool, error) {
+	var jobsBlock strings.Builder
+	for idx, j := range batch {
+		desc := cleanText(j.Description)
+		if len(desc) > 2500 {
+			desc = desc[:2500]
+		}
+		fmt.Fprintf(&jobsBlock, "--- JOB %d ---\nCompany: %s\nTitle: %s\nLocation: %s\nDescription: %s\n\n",
+			idx, j.Company, j.Title, j.Location, desc)
 	}
 
-	prompt := fmt.Sprintf(`Evaluate this job for a remote-eligible Full-Stack / Backend Software Engineer based in Indonesia (UTC+7):
+	prompt := fmt.Sprintf(`Evaluate each job below for a remote-eligible Full-Stack / Backend Software Engineer based in Indonesia (UTC+7):
 - Experience: ~2-3 years building software (production since 2024), CS undergrad graduating mid-2027.
 - Core stack: TypeScript, JavaScript, Next.js, React, Node.js, Go, PHP/Laravel, PostgreSQL, MySQL, Redis, Docker.
 - Work hours: Willing to work ANY timezone hours (including US/EU night shifts) if legal remote hiring from Indonesia is allowed.
@@ -309,18 +336,15 @@ func triageWithGemini(apiKey, model string, j Job) (TriageResult, error) {
 
 Strict classification rules:
 - SKIP if unpaid, volunteer, equity-only, or academic-credit-only.
-- SKIP if it requires legal residency, work authorization, or physical presence in a specific non-Indonesia country (e.g., US-only, EU-only, UK-only, Philippines-only, hybrid/on-site outside Indonesia). Note: requiring "overlap with EST/PST/CET hours" WITHOUT a residency lock is ALLOWED.
+- SKIP if it requires legal residency, work authorization, or physical presence in a specific non-Indonesia country (e.g., US-only, EU-only, UK-only, Philippines-only, hybrid/on-site outside Indonesia). Requiring "overlap with EST/PST/CET hours" WITHOUT a residency lock is ALLOWED.
 - SKIP if it requires 4+ years of production experience, Senior/Staff/Lead level, or fluency in a non-English language (Mandarin, Thai, Japanese, Korean, German, etc.).
 - APPLY if it's a paid junior/mid (0-3 YoE) Full-Stack/Backend/SWE role that allows remote work from Indonesia (worldwide/APAC/contractor-friendly) and fits the stack.
-- STRETCH if the stack & pay look good, but remote eligibility or experience level (e.g., 3-4 YoE) is slightly ambiguous.
+- STRETCH if stack & pay look good, but remote eligibility or experience level (e.g., 3-4 YoE) is slightly ambiguous.
 
-Return ONLY valid JSON: {"verdict": "APPLY"|"STRETCH"|"SKIP", "reason": "max 18 words covering pay/location/YoE fit"}
+Return ONLY a JSON array with one object per job:
+[{"id": 0, "verdict": "APPLY"|"STRETCH"|"SKIP", "reason": "max 15 words covering pay/location/YoE fit"}]
 
-Company: %s
-Title: %s
-Location field: %s
-Description:
-%s`, j.Company, j.Title, j.Location, desc)
+%s`, jobsBlock.String())
 
 	reqBody := map[string]any{
 		"contents": []map[string]any{
@@ -336,21 +360,49 @@ Description:
 
 	payload, _ := json.Marshal(reqBody)
 	endpoint := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", model, apiKey)
-	req, err := http.NewRequest("POST", endpoint, bytes.NewReader(payload))
-	if err != nil {
-		return TriageResult{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := client.Do(req)
-	if err != nil {
-		return TriageResult{}, err
-	}
-	defer resp.Body.Close()
+	var body []byte
+	var lastErr error
+	backoffs := []time.Duration{4 * time.Second, 10 * time.Second, 20 * time.Second}
 
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != 200 {
-		return TriageResult{}, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+	for attempt := 0; attempt <= len(backoffs); attempt++ {
+		req, err := http.NewRequest("POST", endpoint, bytes.NewReader(payload))
+		if err != nil {
+			return nil, false, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := geminiClient.Do(req)
+		if err != nil {
+			lastErr = err
+		} else {
+			body, _ = io.ReadAll(resp.Body)
+			resp.Body.Close()
+
+			if resp.StatusCode == http.StatusOK {
+				lastErr = nil
+				break
+			}
+			bodyStr := string(body)
+			lastErr = fmt.Errorf("HTTP %d: %s", resp.StatusCode, bodyStr)
+
+			// Daily quota exhausted: stop immediately instead of burning retries
+			if resp.StatusCode == http.StatusTooManyRequests &&
+				(strings.Contains(bodyStr, "PerDay") || strings.Contains(bodyStr, "per day")) {
+				return nil, true, lastErr
+			}
+			// Non-transient client errors: don't retry
+			if resp.StatusCode != 429 && resp.StatusCode != 500 && resp.StatusCode != 502 && resp.StatusCode != 503 && resp.StatusCode != 504 {
+				return nil, false, lastErr
+			}
+		}
+
+		if attempt < len(backoffs) {
+			time.Sleep(backoffs[attempt])
+		}
+	}
+	if lastErr != nil {
+		return nil, false, lastErr
 	}
 
 	var parsed struct {
@@ -363,10 +415,10 @@ Description:
 		} `json:"candidates"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return TriageResult{}, err
+		return nil, false, err
 	}
 	if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
-		return TriageResult{}, fmt.Errorf("empty response from Gemini")
+		return nil, false, fmt.Errorf("empty response from Gemini")
 	}
 
 	rawJSON := strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text)
@@ -375,11 +427,16 @@ Description:
 	rawJSON = strings.TrimSuffix(rawJSON, "```")
 	rawJSON = strings.TrimSpace(rawJSON)
 
-	var out TriageResult
-	if err := json.Unmarshal([]byte(rawJSON), &out); err != nil {
-		return TriageResult{}, fmt.Errorf("invalid JSON (%s): %w", rawJSON, err)
+	var list []TriageResult
+	if err := json.Unmarshal([]byte(rawJSON), &list); err != nil {
+		return nil, false, fmt.Errorf("invalid JSON (%s): %w", rawJSON, err)
 	}
-	return out, nil
+
+	out := make(map[int]TriageResult, len(list))
+	for _, r := range list {
+		out[r.ID] = r
+	}
+	return out, false, nil
 }
 
 // --- Discord Delivery ---
