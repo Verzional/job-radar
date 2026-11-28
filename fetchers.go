@@ -1,0 +1,681 @@
+package main
+
+import (
+	"encoding/json"
+	"encoding/xml"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+var httpClient = &http.Client{Timeout: 20 * time.Second}
+
+func fetchAllSources() ([]Job, map[string]*SourceStat) {
+	type task func() []Job
+	var tasks []task
+
+	// Aggregators & community feeds
+	tasks = append(tasks,
+		fetchRemotive,
+		fetchHimalayas,
+		fetchJobicy,
+		fetchWeWorkRemotely,
+		fetchRemoteOK,
+		fetchWorkingNomads,
+		fetchTheMuse,
+		fetchHNHiring,
+	)
+
+	// Direct ATS boards
+	for _, b := range greenhouseBoards {
+		board := b
+		tasks = append(tasks, func() []Job { return fetchGreenhouse(board) })
+	}
+	for _, s := range ashbyBoards {
+		slug := s
+		tasks = append(tasks, func() []Job { return fetchAshby(slug) })
+	}
+	for _, s := range recruiteeBoards {
+		slug := s
+		tasks = append(tasks, func() []Job { return fetchRecruitee(slug) })
+	}
+	for _, s := range leverBoards {
+		slug := s
+		tasks = append(tasks, func() []Job { return fetchLever(slug) })
+	}
+	// Run all Workable boards sequentially inside one task so its WAF never sees bursts
+	if len(workableBoards) > 0 {
+		tasks = append(tasks, func() []Job {
+			var out []Job
+			for i, slug := range workableBoards {
+				if i > 0 {
+					time.Sleep(1 * time.Second)
+				}
+				out = append(out, fetchWorkable(slug)...)
+			}
+			return out
+		})
+	}
+
+	// Bounded concurrency pool (8 workers)
+	const workers = 8
+	ch := make(chan task, len(tasks))
+	for _, t := range tasks {
+		ch <- t
+	}
+	close(ch)
+
+	var (
+		mu      sync.Mutex
+		wg      sync.WaitGroup
+		allJobs []Job
+		seenURL = make(map[string]bool)
+		stats   = make(map[string]*SourceStat)
+	)
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for fn := range ch {
+				jobs := fn()
+				if len(jobs) == 0 {
+					continue
+				}
+				mu.Lock()
+				for _, j := range jobs {
+					u := strings.TrimSpace(j.URL)
+					if u == "" || seenURL[u] {
+						continue
+					}
+					seenURL[u] = true
+					j.URL = u
+					allJobs = append(allJobs, j)
+					if stats[j.Source] == nil {
+						stats[j.Source] = &SourceStat{}
+					}
+					stats[j.Source].Fetched++
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+
+	return allJobs, stats
+}
+
+func isRemoteLocation(loc string) bool {
+	l := strings.ToLower(loc)
+	return strings.Contains(l, "remote") ||
+		strings.Contains(l, "global") ||
+		strings.Contains(l, "worldwide") ||
+		strings.Contains(l, "anywhere") ||
+		strings.Contains(l, "apac") ||
+		strings.Contains(l, "distributed")
+}
+
+// --- Aggregators & Community Sources ---
+
+func fetchRemotive() []Job {
+	body, err := getBytes("https://remotive.com/api/remote-jobs?category=software-dev&limit=100")
+	if err != nil {
+		return nil
+	}
+	var resp struct {
+		Jobs []struct {
+			Title       string `json:"title"`
+			Company     string `json:"company_name"`
+			URL         string `json:"url"`
+			Location    string `json:"candidate_required_location"`
+			Description string `json:"description"`
+		} `json:"jobs"`
+	}
+	if json.Unmarshal(body, &resp) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range resp.Jobs {
+		out = append(out, Job{
+			Source: "Remotive", Company: it.Company, Title: it.Title,
+			Location: it.Location, URL: it.URL, Description: it.Description,
+		})
+	}
+	return out
+}
+
+func fetchHimalayas() []Job {
+	body, err := getBytes("https://himalayas.app/jobs/api?limit=100")
+	if err != nil {
+		return nil
+	}
+	var resp struct {
+		Jobs []struct {
+			Title        string   `json:"title"`
+			Company      string   `json:"companyName"`
+			Link         string   `json:"applicationLink"`
+			GUID         string   `json:"guid"`
+			Restrictions []string `json:"locationRestrictions"`
+			Seniority    []string `json:"seniority"`
+			Description  string   `json:"description"`
+		} `json:"jobs"`
+	}
+	if json.Unmarshal(body, &resp) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range resp.Jobs {
+		u := it.Link
+		if u == "" {
+			u = it.GUID
+		}
+		loc := "Worldwide"
+		if len(it.Restrictions) > 0 {
+			loc = strings.Join(it.Restrictions, ", ")
+		}
+		title := it.Title
+		if len(it.Seniority) > 0 {
+			title += " (" + strings.Join(it.Seniority, "/") + ")"
+		}
+		out = append(out, Job{
+			Source: "Himalayas", Company: it.Company, Title: title,
+			Location: loc, URL: u, Description: it.Description,
+		})
+	}
+	return out
+}
+
+func fetchJobicy() []Job {
+	body, err := getBytes("https://jobicy.com/api/v2/remote-jobs?count=50&industry=dev")
+	if err != nil {
+		return nil
+	}
+	var resp struct {
+		Jobs []struct {
+			Title       string `json:"jobTitle"`
+			Company     string `json:"companyName"`
+			URL         string `json:"url"`
+			Geo         string `json:"jobGeo"`
+			Level       string `json:"jobLevel"`
+			Description string `json:"jobDescription"`
+		} `json:"jobs"`
+	}
+	if json.Unmarshal(body, &resp) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range resp.Jobs {
+		title := it.Title
+		if it.Level != "" && strings.ToLower(it.Level) != "any" {
+			title += " (" + it.Level + ")"
+		}
+		out = append(out, Job{
+			Source: "Jobicy", Company: it.Company, Title: title,
+			Location: it.Geo, URL: it.URL, Description: it.Description,
+		})
+	}
+	return out
+}
+
+func fetchWeWorkRemotely() []Job {
+	feeds := []string{
+		"https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss",
+		"https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss",
+	}
+	type rssDoc struct {
+		Items []struct {
+			Title       string `xml:"channel>item>title"`
+		}
+	}
+	_ = rssDoc{}
+
+	var out []Job
+	for _, feedURL := range feeds {
+		body, err := getBytes(feedURL)
+		if err != nil {
+			continue
+		}
+		var rss struct {
+			Channel struct {
+				Items []struct {
+					Title       string `xml:"title"`
+					Link        string `xml:"link"`
+					Region      string `xml:"region"`
+					Description string `xml:"description"`
+				} `xml:"item"`
+			} `xml:"channel"`
+		}
+		if xml.Unmarshal(body, &rss) != nil {
+			continue
+		}
+		for _, it := range rss.Channel.Items {
+			company, title, found := strings.Cut(it.Title, ":")
+			if !found {
+				company = "WeWorkRemotely"
+				title = it.Title
+			}
+			loc := strings.TrimSpace(it.Region)
+			if loc == "" {
+				loc = "Remote"
+			}
+			out = append(out, Job{
+				Source:      "WWR",
+				Company:     strings.TrimSpace(company),
+				Title:       strings.TrimSpace(title),
+				Location:    loc,
+				URL:         strings.TrimSpace(it.Link),
+				Description: it.Description,
+			})
+		}
+	}
+	return out
+}
+
+func fetchRemoteOK() []Job {
+	body, err := getBytes("https://remoteok.com/api")
+	if err != nil {
+		return nil
+	}
+	var items []struct {
+		Company     string   `json:"company"`
+		Position    string   `json:"position"`
+		Location    string   `json:"location"`
+		URL         string   `json:"url"`
+		ApplyURL    string   `json:"apply_url"`
+		Description string   `json:"description"`
+		Tags        []string `json:"tags"`
+	}
+	if json.Unmarshal(body, &items) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range items {
+		// Element 0 is RemoteOK's legal metadata object (empty Position/URL)
+		if it.Position == "" || (it.URL == "" && it.ApplyURL == "") {
+			continue
+		}
+		u := it.URL
+		if u == "" {
+			u = it.ApplyURL
+		}
+		loc := it.Location
+		if loc == "" {
+			loc = "Worldwide"
+		}
+		desc := it.Description
+		if len(it.Tags) > 0 {
+			desc += "\nTags: " + strings.Join(it.Tags, ", ")
+		}
+		out = append(out, Job{
+			Source: "RemoteOK", Company: it.Company, Title: it.Position,
+			Location: loc, URL: u, Description: desc,
+		})
+	}
+	return out
+}
+
+func fetchWorkingNomads() []Job {
+	body, err := getBytes("https://www.workingnomads.com/api/exposed_jobs/")
+	if err != nil {
+		return nil
+	}
+	var items []struct {
+		Title       string `json:"title"`
+		Company     string `json:"company_name"`
+		Category    string `json:"category_name"`
+		Location    string `json:"location"`
+		Tags        string `json:"tags"`
+		URL         string `json:"url"`
+		Description string `json:"description"`
+	}
+	if json.Unmarshal(body, &items) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range items {
+		if !strings.Contains(strings.ToLower(it.Category), "dev") {
+			continue
+		}
+		desc := it.Description
+		if it.Tags != "" {
+			desc += "\nTags: " + it.Tags
+		}
+		out = append(out, Job{
+			Source: "WorkingNomads", Company: it.Company, Title: it.Title,
+			Location: it.Location, URL: it.URL, Description: desc,
+		})
+	}
+	return out
+}
+
+func fetchTheMuse() []Job {
+	var out []Job
+	for page := 1; page <= 2; page++ {
+		url := fmt.Sprintf("https://www.themuse.com/api/public/jobs?category=Software%%20Engineering&location=Flexible%%20%%2F%%20Remote&page=%d", page)
+		body, err := getBytes(url)
+		if err != nil {
+			continue
+		}
+		var resp struct {
+			Results []struct {
+				Name     string `json:"name"`
+				Contents string `json:"contents"`
+				Company  struct {
+					Name string `json:"name"`
+				} `json:"company"`
+				Locations []struct {
+					Name string `json:"name"`
+				} `json:"locations"`
+				Refs struct {
+					LandingPage string `json:"landing_page"`
+				} `json:"refs"`
+			} `json:"results"`
+		}
+		if json.Unmarshal(body, &resp) != nil {
+			continue
+		}
+		for _, it := range resp.Results {
+			var locs []string
+			for _, l := range it.Locations {
+				locs = append(locs, l.Name)
+			}
+			out = append(out, Job{
+				Source:      "TheMuse",
+				Company:     it.Company.Name,
+				Title:       it.Name,
+				Location:    strings.Join(locs, ", "),
+				URL:         it.Refs.LandingPage,
+				Description: it.Contents,
+			})
+		}
+	}
+	return out
+}
+
+func fetchHNHiring() []Job {
+	searchBody, err := getBytes("https://hn.algolia.com/api/v1/search_by_date?tags=ask_hn,author_whoishiring&hitsPerPage=10")
+	if err != nil {
+		return nil
+	}
+	var searchResp struct {
+		Hits []struct {
+			ObjectID string `json:"objectID"`
+			Title    string `json:"title"`
+		} `json:"hits"`
+	}
+	if json.Unmarshal(searchBody, &searchResp) != nil {
+		return nil
+	}
+
+	var storyID string
+	for _, h := range searchResp.Hits {
+		if strings.Contains(strings.ToLower(h.Title), "who is hiring") {
+			storyID = h.ObjectID
+			break
+		}
+	}
+	if storyID == "" {
+		return nil
+	}
+
+	itemBody, err := getBytes("https://hn.algolia.com/api/v1/items/" + storyID)
+	if err != nil {
+		return nil
+	}
+	var story struct {
+		Children []struct {
+			ID   int    `json:"id"`
+			Text string `json:"text"`
+		} `json:"children"`
+	}
+	if json.Unmarshal(itemBody, &story) != nil {
+		return nil
+	}
+
+	var out []Job
+	for _, c := range story.Children {
+		if c.Text == "" {
+			continue
+		}
+		plain := cleanText(c.Text)
+		if !strings.Contains(strings.ToLower(plain), "remote") {
+			continue
+		}
+		// HN job ads put "Company | Role | Location | REMOTE" before the first <p>
+		firstPara, _, _ := strings.Cut(c.Text, "<p>")
+		header := cleanText(firstPara)
+		parts := strings.Split(header, "|")
+
+		company := "HN Startup"
+		title := header
+		if len(parts) >= 2 {
+			company = strings.TrimSpace(parts[0])
+			title = strings.TrimSpace(strings.Join(parts[1:], " | "))
+		}
+		if len(company) > 60 {
+			company = company[:60]
+		}
+		if len(title) > 140 {
+			title = title[:140]
+		}
+		out = append(out, Job{
+			Source:      "HN",
+			Company:     company,
+			Title:       title,
+			Location:    "Remote (HN)",
+			URL:         fmt.Sprintf("https://news.ycombinator.com/item?id=%d", c.ID),
+			Description: plain,
+		})
+	}
+	return out
+}
+
+// --- Direct ATS Fetchers ---
+
+func fetchGreenhouse(board BoardConfig) []Job {
+	body, err := getBytes(fmt.Sprintf("https://boards-api.greenhouse.io/v1/boards/%s/jobs?content=true", board.Slug))
+	if err != nil {
+		return nil
+	}
+	var resp struct {
+		Jobs []struct {
+			Title    string `json:"title"`
+			URL      string `json:"absolute_url"`
+			Content  string `json:"content"`
+			Location struct {
+				Name string `json:"name"`
+			} `json:"location"`
+		} `json:"jobs"`
+	}
+	if json.Unmarshal(body, &resp) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range resp.Jobs {
+		if !board.AllRemote && !isRemoteLocation(it.Location.Name) {
+			continue
+		}
+		out = append(out, Job{
+			Source: "Greenhouse", Company: board.Slug, Title: it.Title,
+			Location: it.Location.Name, URL: it.URL, Description: it.Content,
+		})
+	}
+	return out
+}
+
+func fetchAshby(board string) []Job {
+	body, err := getBytes(fmt.Sprintf("https://api.ashbyhq.com/posting-api/job-board/%s", board))
+	if err != nil {
+		return nil
+	}
+	var resp struct {
+		Jobs []struct {
+			Title       string `json:"title"`
+			Location    string `json:"location"`
+			IsRemote    bool   `json:"isRemote"`
+			JobURL      string `json:"jobUrl"`
+			Description string `json:"descriptionPlain"`
+		} `json:"jobs"`
+	}
+	if json.Unmarshal(body, &resp) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range resp.Jobs {
+		if !it.IsRemote && !isRemoteLocation(it.Location) {
+			continue
+		}
+		out = append(out, Job{
+			Source: "Ashby", Company: board, Title: it.Title,
+			Location: it.Location, URL: it.JobURL, Description: it.Description,
+		})
+	}
+	return out
+}
+
+func fetchWorkable(board string) []Job {
+	body, err := getBytes(fmt.Sprintf("https://apply.workable.com/api/v1/widget/accounts/%s?details=true", board))
+	if err != nil {
+		return nil
+	}
+	var resp struct {
+		Name string `json:"name"`
+		Jobs []struct {
+			Title         string `json:"title"`
+			Shortcode     string `json:"shortcode"`
+			URL           string `json:"url"`
+			City          string `json:"city"`
+			Country       string `json:"country"`
+			Telecommuting bool   `json:"telecommuting"`
+			Description   string `json:"description"`
+		} `json:"jobs"`
+	}
+	if json.Unmarshal(body, &resp) != nil {
+		return nil
+	}
+	company := resp.Name
+	if company == "" {
+		company = board
+	}
+	// Workable repeats shortcodes across locations; deduplicate by shortcode
+	byCode := make(map[string]Job)
+	var order []string
+	for _, it := range resp.Jobs {
+		if !it.Telecommuting {
+			continue
+		}
+		locParts := []string{}
+		if it.City != "" {
+			locParts = append(locParts, it.City)
+		}
+		if it.Country != "" {
+			locParts = append(locParts, it.Country)
+		}
+		loc := "Remote"
+		if len(locParts) > 0 {
+			loc = "Remote (" + strings.Join(locParts, ", ") + ")"
+		}
+		if existing, ok := byCode[it.Shortcode]; ok {
+			if !strings.Contains(existing.Location, loc) {
+				existing.Location += " / " + loc
+				byCode[it.Shortcode] = existing
+			}
+			continue
+		}
+		order = append(order, it.Shortcode)
+		byCode[it.Shortcode] = Job{
+			Source: "Workable", Company: company, Title: it.Title,
+			Location: loc, URL: it.URL, Description: it.Description,
+		}
+	}
+	out := make([]Job, 0, len(order))
+	for _, code := range order {
+		out = append(out, byCode[code])
+	}
+	return out
+}
+
+func fetchRecruitee(board string) []Job {
+	body, err := getBytes(fmt.Sprintf("https://%s.recruitee.com/api/offers", board))
+	if err != nil {
+		return nil
+	}
+	var resp struct {
+		Offers []struct {
+			Title        string `json:"title"`
+			CareersURL   string `json:"careers_url"`
+			Location     string `json:"location"`
+			Remote       bool   `json:"remote"`
+			Description  string `json:"description"`
+			Requirements string `json:"requirements"`
+		} `json:"offers"`
+	}
+	if json.Unmarshal(body, &resp) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range resp.Offers {
+		if !it.Remote && !isRemoteLocation(it.Location) {
+			continue
+		}
+		out = append(out, Job{
+			Source:      "Recruitee",
+			Company:     board,
+			Title:       it.Title,
+			Location:    it.Location,
+			URL:         it.CareersURL,
+			Description: it.Description + "\n" + it.Requirements,
+		})
+	}
+	return out
+}
+
+func fetchLever(board string) []Job {
+	body, err := getBytes(fmt.Sprintf("https://api.lever.co/v0/postings/%s?mode=json", board))
+	if err != nil {
+		return nil
+	}
+	var items []struct {
+		Title         string `json:"text"`
+		URL           string `json:"hostedUrl"`
+		Description   string `json:"descriptionPlain"`
+		WorkplaceType string `json:"workplaceType"`
+		Categories    struct {
+			Location string `json:"location"`
+		} `json:"categories"`
+	}
+	if json.Unmarshal(body, &items) != nil {
+		return nil
+	}
+	var out []Job
+	for _, it := range items {
+		if strings.ToLower(it.WorkplaceType) != "remote" && !isRemoteLocation(it.Categories.Location) {
+			continue
+		}
+		out = append(out, Job{
+			Source: "Lever", Company: board, Title: it.Title,
+			Location: it.Categories.Location, URL: it.URL, Description: it.Description,
+		})
+	}
+	return out
+}
+
+func getBytes(url string) ([]byte, error) {
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; PersonalJobRadar/2.0)")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("status %d", resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
+}
