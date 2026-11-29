@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 var (
@@ -24,6 +25,14 @@ func stage1Filter(j Job) (bool, []string) {
 	descLower := strings.ToLower(cleanText(j.Description))
 	combined := " " + titleLower + "\n" + locLower + "\n" + descLower + " "
 
+	if isBlockedLocation(j.Location) {
+		return false, nil
+	}
+
+	if hasCJK(j.Title) {
+		return false, nil
+	}
+
 	hasRole := false
 	for _, kw := range roleKeywords {
 		if strings.Contains(titleLower, kw) {
@@ -32,7 +41,7 @@ func stage1Filter(j Job) (bool, []string) {
 		}
 	}
 	// HN comments sometimes place the role in the body rather than the header line
-	if !hasRole && j.Source == "HN" {
+	if !hasRole && (j.Source == "HN" || j.Source == "Jobgether") {
 		for _, kw := range roleKeywords {
 			if strings.Contains(descLower, kw) {
 				hasRole = true
@@ -110,4 +119,55 @@ func prioritizeCandidates(candidates []Job) []Job {
 	out = append(out, tier2...)
 	out = append(out, tier3...)
 	return out
+}
+
+func isBlockedLocation(loc string) bool {
+	l := strings.ToLower(strings.TrimSpace(loc))
+	if l == "" {
+		return false
+	}
+	// Explicit global/Indonesia-compatible location labels always pass
+	if l == "anywhere" {
+		return false
+	}
+	for _, ok := range []string{"worldwide", "global", "anywhere in the world", "indonesia", "apac", "asia"} {
+		if strings.Contains(l, ok) {
+			return false
+		}
+	}
+
+	blockedPhrases := []string{
+		"united states", "u.s.", "usa", "north america", "americas", "latam", "latin america",
+		"canada", "mexico", "brazil", "united kingdom", "europe", "emea",
+		"poland", "germany", "france", "spain", "ireland", "netherlands", "israel",
+		"egypt", "cairo", "india", "bangalore", "bengaluru", "australia",
+		"singapore", "thailand", "philippines", "malaysia",
+		"san francisco", "new york", "london", "paris", "berlin", "atlanta",
+		"japan", "tokyo", "korea", "seoul", "china", "taiwan", "hong kong",
+	}
+	for _, bad := range blockedPhrases {
+		if strings.Contains(l, bad) {
+			return true
+		}
+	}
+
+	// Whole-word check for short codes so we don't match substrings
+	for _, tok := range strings.FieldsFunc(l, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if tok == "us" || tok == "uk" || tok == "eu" {
+			return true
+		}
+	}
+	return false
+}
+
+func hasCJK(s string) bool {
+	for _, r := range s {
+		if unicode.Is(unicode.Han, r) ||
+			unicode.Is(unicode.Hiragana, r) ||
+			unicode.Is(unicode.Katakana, r) ||
+			unicode.Is(unicode.Hangul, r) {
+			return true
+		}
+	}
+	return false
 }

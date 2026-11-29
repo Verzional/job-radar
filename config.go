@@ -15,6 +15,10 @@ var (
 		"backend", "back end", "back-end",
 		"software engineer", "software developer",
 		"web developer", "product engineer", "founding engineer",
+		"typescript developer", "javascript developer",
+		"golang developer", "go developer",
+		"node.js developer", "nodejs developer",
+		"react developer", "next.js developer",
 	}
 
 	// Core stack (must match at least one in title/location/description)
@@ -23,10 +27,9 @@ var (
 		"golang", " go ", "laravel", "php", "postgres", "postgresql", "mysql",
 	}
 
-	// Reject immediately if in title (paid internships intentionally allowed)
 	titleBlockers = []string{
 		"senior", "sr.", "sr ", "staff", "principal", "lead", "architect",
-		"manager", "director", "head of", "vp ", "chief",
+		"manager", "director", "head of", "vp ", "chief", "(pm)",
 		"devops", "sre", "site reliability", "platform engineer", "cloud engineer",
 		"ios", "android", "mobile", "flutter", "react native",
 		"qa ", "quality assurance", "sdet", "test engineer",
@@ -36,32 +39,33 @@ var (
 		"c++", "c#", ".net", "(rust)", "rust ", "scala", "elixir",
 		"salesforce", "sap ", "servicenow", "wordpress", "drupal",
 		"sales", "marketing", "designer", "recruiter", "support",
-		"usa only", "latin america only", "africa only", "oceania only",
-		"remote - canada", "remote - ireland", "remote - mexico",
-		"remote - poland", "remote - singapore", "remote - australia",
-		"remote - uk", "remote - europe", "remote - germany",
 	}
 
-	// Reject immediately if found anywhere in title + location + description.
-	// Avoids blocking timezone strings (EST/PST/CET) so global overlap roles pass.
 	globalBlockers = []string{
-		"5+ years", "5 years", "6+ years", "6 years", "7+ years", "7 years",
-		"8+ years", "8 years", "10+ years",
+		"5+ years", "at least 5 years", "minimum 5 years", "minimum of 5 years",
+		"5-7 years", "5-8 years", "5-10 years",
+		"6+ years", "at least 6 years", "minimum 6 years",
+		"7+ years", "at least 7 years", "8+ years", "10+ years",
 		"unpaid", "volunteer", "academic credit only", "no compensation",
 		"equity only", "equity-only", "commission only",
+		"product management experience",
 		"mandarin", "chinese speaking", "fluent in thai", "thai and english",
 		"fluent in japanese", "jlpt", "fluent in korean", "fluent in german", "fluent in french",
-		"us only", "u.s. only", "united states only", "us residents only",
+		"us only", "u.s. only", "usa only", "united states only", "us residents only",
 		"must reside in the us", "must reside in the united states", "must be located in the us",
-		"based in the us", "based in the united states",
+		"based in the us", "based in the united states", "anywhere in the united states",
+		"based anywhere in the united states or canada", "united states & canada",
 		"authorized to work in the united states", "work authorization in the us", "us work authorization",
-		"remote - us", "remote (us)", "north america only", "americas only",
-		"uk only", "must reside in the uk", "right to work in the uk", "based in the uk",
+		"remote - us", "remote (us", "remote: united states", "north america only", "americas only",
+		"uk only", "must reside in the uk", "right to work in the uk", "based in the uk", "remote - uk", "remote (uk",
 		"eu only", "europe only", "emea only", "eu residents only", "based in europe",
-		"canada only", "based in canada", "australia only", "based in australia",
-		"india only", "latam only", "based in thailand", "thailand only",
+		"anywhere in europe", "remote - europe", "remote (eu", "remote - germany", "remote - ireland", "remote - poland",
+		"canada only", "based in canada", "remote - canada", "remote (canada", "remote: canada",
+		"australia only", "based in australia", "remote - australia", "oceania only",
+		"india only", "latam only", "latin america only", "africa only", "remote - mexico",
+		"based in thailand", "thailand only",
 		"remote from the philippines", "philippines only",
-		"right to work in malaysia", "singapore only", "based in singapore",
+		"right to work in malaysia", "singapore only", "based in singapore", "remote - singapore",
 		"on-site only", "onsite only",
 	}
 
@@ -102,6 +106,16 @@ var (
 		"duna",
 		"dtact",
 		"10xteam",
+		"tailor",
+		"g2i",
+		"firecrawl",
+		"Sanity",
+		"Neon",
+		"modal",
+		"trust-wallet",
+		"coder",
+		"workos",
+		"retell-ai",
 	}
 
 	// Remote-first / contractor-friendly Workable boards (fetched sequentially to respect WAF)

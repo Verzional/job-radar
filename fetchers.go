@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -25,8 +26,8 @@ func fetchAllSources() ([]Job, map[string]*SourceStat) {
 		fetchWeWorkRemotely,
 		fetchRemoteOK,
 		fetchWorkingNomads,
-		fetchTheMuse,
 		fetchHNHiring,
+		fetchJobgether,
 	)
 
 	// Direct ATS boards
@@ -227,7 +228,7 @@ func fetchWeWorkRemotely() []Job {
 	}
 	type rssDoc struct {
 		Items []struct {
-			Title       string `xml:"channel>item>title"`
+			Title string `xml:"channel>item>title"`
 		}
 	}
 	_ = rssDoc{}
@@ -351,50 +352,6 @@ func fetchWorkingNomads() []Job {
 	return out
 }
 
-func fetchTheMuse() []Job {
-	var out []Job
-	for page := 1; page <= 2; page++ {
-		url := fmt.Sprintf("https://www.themuse.com/api/public/jobs?category=Software%%20Engineering&location=Flexible%%20%%2F%%20Remote&page=%d", page)
-		body, err := getBytes(url)
-		if err != nil {
-			continue
-		}
-		var resp struct {
-			Results []struct {
-				Name     string `json:"name"`
-				Contents string `json:"contents"`
-				Company  struct {
-					Name string `json:"name"`
-				} `json:"company"`
-				Locations []struct {
-					Name string `json:"name"`
-				} `json:"locations"`
-				Refs struct {
-					LandingPage string `json:"landing_page"`
-				} `json:"refs"`
-			} `json:"results"`
-		}
-		if json.Unmarshal(body, &resp) != nil {
-			continue
-		}
-		for _, it := range resp.Results {
-			var locs []string
-			for _, l := range it.Locations {
-				locs = append(locs, l.Name)
-			}
-			out = append(out, Job{
-				Source:      "TheMuse",
-				Company:     it.Company.Name,
-				Title:       it.Name,
-				Location:    strings.Join(locs, ", "),
-				URL:         it.Refs.LandingPage,
-				Description: it.Contents,
-			})
-		}
-	}
-	return out
-}
-
 func fetchHNHiring() []Job {
 	searchBody, err := getBytes("https://hn.algolia.com/api/v1/search_by_date?tags=ask_hn,author_whoishiring&hitsPerPage=10")
 	if err != nil {
@@ -441,9 +398,19 @@ func fetchHNHiring() []Job {
 			continue
 		}
 		plain := cleanText(c.Text)
-		if !strings.Contains(strings.ToLower(plain), "remote") {
+
+		plainLower := strings.ToLower(plain)
+		if !strings.Contains(plainLower, "remote") {
 			continue
 		}
+		if strings.Contains(plainLower, "seeking freelance") ||
+			strings.Contains(plainLower, "seeking work") ||
+			strings.Contains(plainLower, "willing to relocate:") ||
+			strings.Contains(plainLower, "résumé/cv:") ||
+			strings.Contains(plainLower, "resume/cv:") {
+			continue
+		}
+
 		// HN job ads put "Company | Role | Location | REMOTE" before the first <p>
 		firstPara, _, _ := strings.Cut(c.Text, "<p>")
 		header := cleanText(firstPara)
@@ -660,6 +627,89 @@ func fetchLever(board string) []Job {
 			Location: it.Categories.Location, URL: it.URL, Description: it.Description,
 		})
 	}
+	return out
+}
+
+func fetchJobgether() []Job {
+	keywords := []string{
+		"typescript",
+		"node.js",
+		"react",
+		"next.js",
+		"golang",
+		"laravel",
+	}
+	cutoff := time.Now().UTC().Add(-90 * 24 * time.Hour)
+
+	seenID := make(map[string]bool)
+	var out []Job
+
+	for i, kw := range keywords {
+		if i > 0 {
+			time.Sleep(1 * time.Second)
+		}
+
+		params := url.Values{}
+		params.Set("keyword", kw)
+		params.Set("locations", "anywhere,indonesia")
+		params.Set("experience", "entry-level-graduate,junior-1-2-years,mid-level-2-5-years")
+		params.Set("remoteType", "full-remote")
+		params.Set("sort", "date")
+		params.Set("limit", "25")
+
+		body, err := getBytes("https://jobgether.com/api/v1/jobs?" + params.Encode())
+		if err != nil {
+			continue
+		}
+
+		var resp struct {
+			Jobs []struct {
+				ID           string   `json:"id"`
+				Title        string   `json:"title"`
+				Company      string   `json:"company"`
+				URL          string   `json:"url"`
+				Location     string   `json:"location"`
+				Remote       string   `json:"remote"`
+				ContractType string   `json:"contractType"`
+				Experience   string   `json:"experience"`
+				JobFunctions []string `json:"jobFunctions"`
+				PostedAt     string   `json:"postedAt"`
+			} `json:"jobs"`
+		}
+		if json.Unmarshal(body, &resp) != nil {
+			continue
+		}
+
+		for _, it := range resp.Jobs {
+			if it.ID == "" || seenID[it.ID] || it.URL == "" {
+				continue
+			}
+			if t, err := time.Parse(time.RFC3339, it.PostedAt); err == nil && t.Before(cutoff) {
+				continue
+			}
+			seenID[it.ID] = true
+
+			desc := fmt.Sprintf(
+				"Functions: %s | Experience: %s | Contract: %s | Remote: %s | Posted: %s | Matched query: %s (Summary-only listing from Jobgether API; full JD on link.)",
+				strings.Join(it.JobFunctions, ", "),
+				it.Experience,
+				it.ContractType,
+				it.Remote,
+				it.PostedAt,
+				kw,
+			)
+
+			out = append(out, Job{
+				Source:      "Jobgether",
+				Company:     it.Company,
+				Title:       it.Title,
+				Location:    it.Location,
+				URL:         it.URL,
+				Description: desc,
+			})
+		}
+	}
+
 	return out
 }
 

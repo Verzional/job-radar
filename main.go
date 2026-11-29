@@ -34,21 +34,33 @@ func main() {
 	allJobs, stats := fetchAllSources()
 	fmt.Printf("Fetched %d unique listings across %d sources in %s.\n", len(allJobs), len(stats), time.Since(start).Round(time.Millisecond))
 
-	var candidates []Job
-	nowStr := time.Now().UTC().Format(time.RFC3339)
+	var (
+		candidates    []Job
+		seenSkipped   int
+		stage1Dropped int
+		nowStr        = time.Now().UTC().Format(time.RFC3339)
+	)
 
 	for _, j := range allJobs {
 		if seen[j.URL] != "" {
+			seenSkipped++
 			continue
 		}
 		ok, matched := stage1Filter(j)
 		if !ok {
+			stage1Dropped++
 			seen[j.URL] = nowStr
 			continue
 		}
 		j.MatchedTech = matched
 		candidates = append(candidates, j)
 		stats[j.Source].Stage1++
+	}
+
+	fmt.Printf("Funnel: %d seen-skipped, %d stage1-dropped, %d survivors.\n",
+		seenSkipped, stage1Dropped, len(candidates))
+	for src, s := range stats {
+		fmt.Printf("  %-14s fetched=%-4d stage1=%d\n", src, s.Fetched, s.Stage1)
 	}
 
 	candidates = prioritizeCandidates(candidates)
