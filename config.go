@@ -36,6 +36,10 @@ var (
 		"c++", "c#", ".net", "(rust)", "rust ", "scala", "elixir",
 		"salesforce", "sap ", "servicenow", "wordpress", "drupal",
 		"sales", "marketing", "designer", "recruiter", "support",
+		"usa only", "latin america only", "africa only", "oceania only",
+		"remote - canada", "remote - ireland", "remote - mexico",
+		"remote - poland", "remote - singapore", "remote - australia",
+		"remote - uk", "remote - europe", "remote - germany",
 	}
 
 	// Reject immediately if found anywhere in title + location + description.
