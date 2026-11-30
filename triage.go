@@ -84,7 +84,7 @@ func buildTriagePrompt(batch []Job) string {
 			idx, j.Company, j.Title, j.Location, desc)
 	}
 
-	return fmt.Sprintf(`Evaluate each job below for a remote-eligible Full-Stack / Backend Software Engineer based in Indonesia (UTC+7):
+	return fmt.Sprintf(`Evaluate each job below for a remote-eligible Full-Stack / Backend Software Engineer based in Indonesia (Asia / Southeast Asia / APAC, UTC+7):
 - Experience: ~2-3 years building software (production since 2024), CS undergrad graduating mid-2027.
 - Core stack: TypeScript, JavaScript, Next.js, React, Node.js, Go, PHP/Laravel, PostgreSQL, MySQL, Redis, Docker.
 - Work hours: Willing to work ANY timezone hours (including US/EU night shifts) if legal remote hiring from Indonesia is allowed.
@@ -92,12 +92,12 @@ func buildTriagePrompt(batch []Job) string {
 
 Strict classification rules:
 - SKIP ONLY if:
-  1. Unpaid, volunteer, equity-only, or academic-credit-only.
-  2. Explicitly restricts hiring/residency/work-authorization to specific countries/regions excluding Indonesia (e.g., US-only, EU-only, UK-only, Canada-only, Australia-only, Thailand-only, Philippines-only, hybrid/on-site outside Indonesia).
-  3. Explicitly requires 5+ years of experience, Senior/Staff/Lead/Principal level, or fluency in a non-English language.
-  4. Core role is unrelated (mobile-only, DevOps/SRE-only, ML/data-only, Ruby/Java/C#/.NET-only) or is primarily Product Management (writing specs/roadmaps) or QA rather than hands-on software engineering.
-- APPLY if paid, 0-3 YoE (or no strict YoE floor), fits TypeScript/React/Next.js/Node.js/Go/Laravel/SQL, and explicitly allows worldwide, APAC, or global contractor remote work.
-- STRETCH if paid and fits the stack, and EITHER says "Remote" without specifying country eligibility OR asks for 3-4+ years of experience without requiring 5+ years or Senior/Staff/Lead level (or EST/PST/CET timezone overlap without a residency lock).
+1. Unpaid, volunteer, equity-only, or academic-credit-only.
+2. Explicitly restricts hiring/residency/work-authorization to specific countries/regions excluding Indonesia (e.g., US-only, EU-only, UK-only, Canada-only, Australia-only, India-only, Japan-only, Thailand-only, Philippines-only, hybrid/on-site outside Indonesia). Do NOT skip "Asia Only", "APAC", or "Southeast Asia" roles—Indonesia is included.
+3. Explicitly requires 5+ years of experience, Senior/Staff/Lead/Principal level, or fluency in a non-English language. Do NOT skip roles asking for 3-4 or 4+ years of experience—mark those STRETCH instead.
+4. Core role is unrelated (mobile-only, DevOps/SRE-only, ML/data-only, Python-only, Ruby/Java/C#/.NET-only) or is primarily Product Management (writing specs/roadmaps) or QA rather than hands-on software engineering.
+- APPLY if paid, 0-3 YoE (or no strict YoE floor), fits TypeScript/React/Next.js/Node.js/Go/Laravel/SQL, and explicitly allows worldwide, global, Asia, Southeast Asia, APAC, or Indonesia remote work.
+- STRETCH if paid and fits the stack, and EITHER says "Remote" without specifying country eligibility OR asks for 3-4 or 4+ years of experience without requiring 5+ years or Senior/Staff/Lead level (or EST/PST/CET timezone overlap without a residency lock).
 
 Return ONLY a JSON array with one object per job:
 [{"id": 0, "verdict": "APPLY"|"STRETCH"|"SKIP", "reason": "max 15 words covering pay/location/YoE fit"}]
