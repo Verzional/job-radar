@@ -95,9 +95,9 @@ Strict classification rules:
   1. Unpaid, volunteer, equity-only, or academic-credit-only.
   2. Explicitly restricts hiring/residency/work-authorization to specific countries/regions excluding Indonesia (e.g., US-only, EU-only, UK-only, Canada-only, Australia-only, Thailand-only, Philippines-only, hybrid/on-site outside Indonesia).
   3. Explicitly requires 5+ years of experience, Senior/Staff/Lead/Principal level, or fluency in a non-English language.
-  4. Core role is unrelated (mobile-only, DevOps/SRE-only, ML/data-only, Ruby/Java/C#/.NET-only).
+  4. Core role is unrelated (mobile-only, DevOps/SRE-only, ML/data-only, Ruby/Java/C#/.NET-only) or is primarily Product Management (writing specs/roadmaps) or QA rather than hands-on software engineering.
 - APPLY if paid, 0-3 YoE (or no strict YoE floor), fits TypeScript/React/Next.js/Node.js/Go/Laravel/SQL, and explicitly allows worldwide, APAC, or global contractor remote work.
-- STRETCH if paid and fits the stack, and EITHER says "Remote" without specifying country eligibility OR asks for 3-4 years of experience (or EST/PST/CET timezone overlap without a residency lock).
+- STRETCH if paid and fits the stack, and EITHER says "Remote" without specifying country eligibility OR asks for 3-4+ years of experience without requiring 5+ years or Senior/Staff/Lead level (or EST/PST/CET timezone overlap without a residency lock).
 
 Return ONLY a JSON array with one object per job:
 [{"id": 0, "verdict": "APPLY"|"STRETCH"|"SKIP", "reason": "max 15 words covering pay/location/YoE fit"}]

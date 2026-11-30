@@ -480,11 +480,16 @@ func fetchAshby(board string) []Job {
 	}
 	var resp struct {
 		Jobs []struct {
-			Title       string `json:"title"`
-			Location    string `json:"location"`
-			IsRemote    bool   `json:"isRemote"`
-			JobURL      string `json:"jobUrl"`
-			Description string `json:"descriptionPlain"`
+			Title              string `json:"title"`
+			Location           string `json:"location"`
+			SecondaryLocations []struct {
+				Location string `json:"location"`
+			} `json:"secondaryLocations"`
+			IsRemote      bool   `json:"isRemote"`
+			IsListed      *bool  `json:"isListed"`
+			WorkplaceType string `json:"workplaceType"`
+			JobURL        string `json:"jobUrl"`
+			Description   string `json:"descriptionPlain"`
 		} `json:"jobs"`
 	}
 	if json.Unmarshal(body, &resp) != nil {
@@ -492,12 +497,31 @@ func fetchAshby(board string) []Job {
 	}
 	var out []Job
 	for _, it := range resp.Jobs {
-		if !it.IsRemote && !isRemoteLocation(it.Location) {
+		if it.IsListed != nil && !*it.IsListed {
+			continue
+		}
+		wt := strings.ToLower(strings.TrimSpace(it.WorkplaceType))
+		if wt != "" && wt != "remote" {
+			continue
+		}
+
+		var locs []string
+		if s := strings.TrimSpace(it.Location); s != "" {
+			locs = append(locs, s)
+		}
+		for _, sec := range it.SecondaryLocations {
+			if s := strings.TrimSpace(sec.Location); s != "" {
+				locs = append(locs, s)
+			}
+		}
+		fullLoc := strings.Join(locs, " / ")
+
+		if wt != "remote" && !it.IsRemote && !isRemoteLocation(fullLoc) {
 			continue
 		}
 		out = append(out, Job{
 			Source: "Ashby", Company: board, Title: it.Title,
-			Location: it.Location, URL: it.JobURL, Description: it.Description,
+			Location: fullLoc, URL: it.JobURL, Description: it.Description,
 		})
 	}
 	return out

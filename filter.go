@@ -25,7 +25,12 @@ func stage1Filter(j Job) (bool, []string) {
 	descLower := strings.ToLower(cleanText(j.Description))
 	combined := " " + titleLower + "\n" + locLower + "\n" + descLower + " "
 
-	if isBlockedLocation(j.Location) {
+	descClaimsGlobal := strings.Contains(descLower, "global remote") ||
+		strings.Contains(descLower, "remote globally") ||
+		strings.Contains(descLower, "worldwide") ||
+		strings.Contains(descLower, "anywhere in the world")
+
+	if isBlockedLocation(j.Location) && !descClaimsGlobal {
 		return false, nil
 	}
 
