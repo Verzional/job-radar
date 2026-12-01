@@ -8,6 +8,7 @@ const (
 	maxBatchesPerRun = 6 // 36 jobs/run × 2 runs/day = 72 jobs/day
 	maxDescChars     = 1800
 	seenTTL          = 90 * 24 * time.Hour
+	maxJobAge        = 45 * 24 * time.Hour // Drop stale listings older than 45 days
 )
 
 type Job struct {

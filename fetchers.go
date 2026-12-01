@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -128,11 +129,12 @@ func fetchRemotive() []Job {
 	}
 	var resp struct {
 		Jobs []struct {
-			Title       string `json:"title"`
-			Company     string `json:"company_name"`
-			URL         string `json:"url"`
-			Location    string `json:"candidate_required_location"`
-			Description string `json:"description"`
+			Title           string          `json:"title"`
+			Company         string          `json:"company_name"`
+			URL             string          `json:"url"`
+			Location        string          `json:"candidate_required_location"`
+			Description     string          `json:"description"`
+			PublicationDate json.RawMessage `json:"publication_date"`
 		} `json:"jobs"`
 	}
 	if json.Unmarshal(body, &resp) != nil {
@@ -140,6 +142,9 @@ func fetchRemotive() []Job {
 	}
 	var out []Job
 	for _, it := range resp.Jobs {
+		if isTooOld(it.PublicationDate) {
+			continue
+		}
 		out = append(out, Job{
 			Source: "Remotive", Company: it.Company, Title: it.Title,
 			Location: it.Location, URL: it.URL, Description: it.Description,
@@ -155,13 +160,14 @@ func fetchHimalayas() []Job {
 	}
 	var resp struct {
 		Jobs []struct {
-			Title        string   `json:"title"`
-			Company      string   `json:"companyName"`
-			Link         string   `json:"applicationLink"`
-			GUID         string   `json:"guid"`
-			Restrictions []string `json:"locationRestrictions"`
-			Seniority    []string `json:"seniority"`
-			Description  string   `json:"description"`
+			Title        string          `json:"title"`
+			Company      string          `json:"companyName"`
+			Link         string          `json:"applicationLink"`
+			GUID         string          `json:"guid"`
+			Restrictions []string        `json:"locationRestrictions"`
+			Seniority    []string        `json:"seniority"`
+			Description  string          `json:"description"`
+			PubDate      json.RawMessage `json:"pubDate"`
 		} `json:"jobs"`
 	}
 	if json.Unmarshal(body, &resp) != nil {
@@ -169,6 +175,9 @@ func fetchHimalayas() []Job {
 	}
 	var out []Job
 	for _, it := range resp.Jobs {
+		if isTooOld(it.PubDate) {
+			continue
+		}
 		u := it.Link
 		if u == "" {
 			u = it.GUID
@@ -196,12 +205,13 @@ func fetchJobicy() []Job {
 	}
 	var resp struct {
 		Jobs []struct {
-			Title       string `json:"jobTitle"`
-			Company     string `json:"companyName"`
-			URL         string `json:"url"`
-			Geo         string `json:"jobGeo"`
-			Level       string `json:"jobLevel"`
-			Description string `json:"jobDescription"`
+			Title       string          `json:"jobTitle"`
+			Company     string          `json:"companyName"`
+			URL         string          `json:"url"`
+			Geo         string          `json:"jobGeo"`
+			Level       string          `json:"jobLevel"`
+			Description string          `json:"jobDescription"`
+			PubDate     json.RawMessage `json:"pubDate"`
 		} `json:"jobs"`
 	}
 	if json.Unmarshal(body, &resp) != nil {
@@ -209,6 +219,9 @@ func fetchJobicy() []Job {
 	}
 	var out []Job
 	for _, it := range resp.Jobs {
+		if isTooOld(it.PubDate) {
+			continue
+		}
 		title := it.Title
 		if it.Level != "" && strings.ToLower(it.Level) != "any" {
 			title += " (" + it.Level + ")"
@@ -226,12 +239,6 @@ func fetchWeWorkRemotely() []Job {
 		"https://weworkremotely.com/categories/remote-full-stack-programming-jobs.rss",
 		"https://weworkremotely.com/categories/remote-back-end-programming-jobs.rss",
 	}
-	type rssDoc struct {
-		Items []struct {
-			Title string `xml:"channel>item>title"`
-		}
-	}
-	_ = rssDoc{}
 
 	var out []Job
 	for _, feedURL := range feeds {
@@ -245,6 +252,7 @@ func fetchWeWorkRemotely() []Job {
 					Title       string `xml:"title"`
 					Link        string `xml:"link"`
 					Region      string `xml:"region"`
+					PubDate     string `xml:"pubDate"`
 					Description string `xml:"description"`
 				} `xml:"item"`
 			} `xml:"channel"`
@@ -253,6 +261,9 @@ func fetchWeWorkRemotely() []Job {
 			continue
 		}
 		for _, it := range rss.Channel.Items {
+			if isTooOldString(it.PubDate) {
+				continue
+			}
 			company, title, found := strings.Cut(it.Title, ":")
 			if !found {
 				company = "WeWorkRemotely"
@@ -281,13 +292,15 @@ func fetchRemoteOK() []Job {
 		return nil
 	}
 	var items []struct {
-		Company     string   `json:"company"`
-		Position    string   `json:"position"`
-		Location    string   `json:"location"`
-		URL         string   `json:"url"`
-		ApplyURL    string   `json:"apply_url"`
-		Description string   `json:"description"`
-		Tags        []string `json:"tags"`
+		Company     string          `json:"company"`
+		Position    string          `json:"position"`
+		Location    string          `json:"location"`
+		URL         string          `json:"url"`
+		ApplyURL    string          `json:"apply_url"`
+		Description string          `json:"description"`
+		Tags        []string        `json:"tags"`
+		Date        json.RawMessage `json:"date"`
+		Epoch       json.RawMessage `json:"epoch"`
 	}
 	if json.Unmarshal(body, &items) != nil {
 		return nil
@@ -296,6 +309,9 @@ func fetchRemoteOK() []Job {
 	for _, it := range items {
 		// Element 0 is RemoteOK's legal metadata object (empty Position/URL)
 		if it.Position == "" || (it.URL == "" && it.ApplyURL == "") {
+			continue
+		}
+		if isTooOld(it.Epoch) || isTooOld(it.Date) {
 			continue
 		}
 		u := it.URL
@@ -324,13 +340,14 @@ func fetchWorkingNomads() []Job {
 		return nil
 	}
 	var items []struct {
-		Title       string `json:"title"`
-		Company     string `json:"company_name"`
-		Category    string `json:"category_name"`
-		Location    string `json:"location"`
-		Tags        string `json:"tags"`
-		URL         string `json:"url"`
-		Description string `json:"description"`
+		Title       string          `json:"title"`
+		Company     string          `json:"company_name"`
+		Category    string          `json:"category_name"`
+		Location    string          `json:"location"`
+		Tags        string          `json:"tags"`
+		URL         string          `json:"url"`
+		Description string          `json:"description"`
+		PubDate     json.RawMessage `json:"pub_date"`
 	}
 	if json.Unmarshal(body, &items) != nil {
 		return nil
@@ -338,6 +355,9 @@ func fetchWorkingNomads() []Job {
 	var out []Job
 	for _, it := range items {
 		if !strings.Contains(strings.ToLower(it.Category), "dev") {
+			continue
+		}
+		if isTooOld(it.PubDate) {
 			continue
 		}
 		desc := it.Description
@@ -359,8 +379,9 @@ func fetchHNHiring() []Job {
 	}
 	var searchResp struct {
 		Hits []struct {
-			ObjectID string `json:"objectID"`
-			Title    string `json:"title"`
+			ObjectID   string          `json:"objectID"`
+			Title      string          `json:"title"`
+			CreatedAtI json.RawMessage `json:"created_at_i"`
 		} `json:"hits"`
 	}
 	if json.Unmarshal(searchBody, &searchResp) != nil {
@@ -370,6 +391,9 @@ func fetchHNHiring() []Job {
 	var storyID string
 	for _, h := range searchResp.Hits {
 		if strings.Contains(strings.ToLower(h.Title), "who is hiring") {
+			if isTooOld(h.CreatedAtI) {
+				continue
+			}
 			storyID = h.ObjectID
 			break
 		}
@@ -384,8 +408,9 @@ func fetchHNHiring() []Job {
 	}
 	var story struct {
 		Children []struct {
-			ID   int    `json:"id"`
-			Text string `json:"text"`
+			ID         int             `json:"id"`
+			Text       string          `json:"text"`
+			CreatedAtI json.RawMessage `json:"created_at_i"`
 		} `json:"children"`
 	}
 	if json.Unmarshal(itemBody, &story) != nil {
@@ -394,7 +419,7 @@ func fetchHNHiring() []Job {
 
 	var out []Job
 	for _, c := range story.Children {
-		if c.Text == "" {
+		if c.Text == "" || isTooOld(c.CreatedAtI) {
 			continue
 		}
 		plain := cleanText(c.Text)
@@ -403,7 +428,8 @@ func fetchHNHiring() []Job {
 		if !strings.Contains(plainLower, "remote") {
 			continue
 		}
-		if strings.Contains(plainLower, "seeking freelance") ||
+		if strings.HasPrefix(plainLower, "location:") ||
+			strings.Contains(plainLower, "seeking freelance") ||
 			strings.Contains(plainLower, "seeking work") ||
 			strings.Contains(plainLower, "willing to relocate:") ||
 			strings.Contains(plainLower, "résumé/cv:") ||
@@ -449,10 +475,12 @@ func fetchGreenhouse(board BoardConfig) []Job {
 	}
 	var resp struct {
 		Jobs []struct {
-			Title    string `json:"title"`
-			URL      string `json:"absolute_url"`
-			Content  string `json:"content"`
-			Location struct {
+			Title          string          `json:"title"`
+			URL            string          `json:"absolute_url"`
+			Content        string          `json:"content"`
+			UpdatedAt      json.RawMessage `json:"updated_at"`
+			FirstPublished json.RawMessage `json:"first_published"`
+			Location       struct {
 				Name string `json:"name"`
 			} `json:"location"`
 		} `json:"jobs"`
@@ -462,6 +490,13 @@ func fetchGreenhouse(board BoardConfig) []Job {
 	}
 	var out []Job
 	for _, it := range resp.Jobs {
+		if t, ok := parseRawTime(it.UpdatedAt); ok {
+			if time.Since(t) > maxJobAge {
+				continue
+			}
+		} else if isTooOld(it.FirstPublished) {
+			continue
+		}
 		if !board.AllRemote && !isRemoteLocation(it.Location.Name) {
 			continue
 		}
@@ -485,11 +520,12 @@ func fetchAshby(board string) []Job {
 			SecondaryLocations []struct {
 				Location string `json:"location"`
 			} `json:"secondaryLocations"`
-			IsRemote      bool   `json:"isRemote"`
-			IsListed      *bool  `json:"isListed"`
-			WorkplaceType string `json:"workplaceType"`
-			JobURL        string `json:"jobUrl"`
-			Description   string `json:"descriptionPlain"`
+			IsRemote      bool            `json:"isRemote"`
+			IsListed      *bool           `json:"isListed"`
+			WorkplaceType string          `json:"workplaceType"`
+			PublishedAt   json.RawMessage `json:"publishedAt"`
+			JobURL        string          `json:"jobUrl"`
+			Description   string          `json:"descriptionPlain"`
 		} `json:"jobs"`
 	}
 	if json.Unmarshal(body, &resp) != nil {
@@ -498,6 +534,9 @@ func fetchAshby(board string) []Job {
 	var out []Job
 	for _, it := range resp.Jobs {
 		if it.IsListed != nil && !*it.IsListed {
+			continue
+		}
+		if isTooOld(it.PublishedAt) {
 			continue
 		}
 		wt := strings.ToLower(strings.TrimSpace(it.WorkplaceType))
@@ -535,13 +574,15 @@ func fetchWorkable(board string) []Job {
 	var resp struct {
 		Name string `json:"name"`
 		Jobs []struct {
-			Title         string `json:"title"`
-			Shortcode     string `json:"shortcode"`
-			URL           string `json:"url"`
-			City          string `json:"city"`
-			Country       string `json:"country"`
-			Telecommuting bool   `json:"telecommuting"`
-			Description   string `json:"description"`
+			Title         string          `json:"title"`
+			Shortcode     string          `json:"shortcode"`
+			URL           string          `json:"url"`
+			City          string          `json:"city"`
+			Country       string          `json:"country"`
+			Telecommuting bool            `json:"telecommuting"`
+			Description   string          `json:"description"`
+			PublishedOn   json.RawMessage `json:"published_on"`
+			CreatedAt     json.RawMessage `json:"created_at"`
 		} `json:"jobs"`
 	}
 	if json.Unmarshal(body, &resp) != nil {
@@ -556,6 +597,13 @@ func fetchWorkable(board string) []Job {
 	var order []string
 	for _, it := range resp.Jobs {
 		if !it.Telecommuting {
+			continue
+		}
+		if t, ok := parseRawTime(it.PublishedOn); ok {
+			if time.Since(t) > maxJobAge {
+				continue
+			}
+		} else if isTooOld(it.CreatedAt) {
 			continue
 		}
 		locParts := []string{}
@@ -596,12 +644,14 @@ func fetchRecruitee(board string) []Job {
 	}
 	var resp struct {
 		Offers []struct {
-			Title        string `json:"title"`
-			CareersURL   string `json:"careers_url"`
-			Location     string `json:"location"`
-			Remote       bool   `json:"remote"`
-			Description  string `json:"description"`
-			Requirements string `json:"requirements"`
+			Title        string          `json:"title"`
+			CareersURL   string          `json:"careers_url"`
+			Location     string          `json:"location"`
+			Remote       bool            `json:"remote"`
+			Description  string          `json:"description"`
+			Requirements string          `json:"requirements"`
+			PublishedAt  json.RawMessage `json:"published_at"`
+			CreatedAt    json.RawMessage `json:"created_at"`
 		} `json:"offers"`
 	}
 	if json.Unmarshal(body, &resp) != nil {
@@ -610,6 +660,13 @@ func fetchRecruitee(board string) []Job {
 	var out []Job
 	for _, it := range resp.Offers {
 		if !it.Remote && !isRemoteLocation(it.Location) {
+			continue
+		}
+		if t, ok := parseRawTime(it.PublishedAt); ok {
+			if time.Since(t) > maxJobAge {
+				continue
+			}
+		} else if isTooOld(it.CreatedAt) {
 			continue
 		}
 		out = append(out, Job{
@@ -630,10 +687,11 @@ func fetchLever(board string) []Job {
 		return nil
 	}
 	var items []struct {
-		Title         string `json:"text"`
-		URL           string `json:"hostedUrl"`
-		Description   string `json:"descriptionPlain"`
-		WorkplaceType string `json:"workplaceType"`
+		Title         string          `json:"text"`
+		URL           string          `json:"hostedUrl"`
+		Description   string          `json:"descriptionPlain"`
+		WorkplaceType string          `json:"workplaceType"`
+		CreatedAt     json.RawMessage `json:"createdAt"`
 		Categories    struct {
 			Location string `json:"location"`
 		} `json:"categories"`
@@ -643,6 +701,9 @@ func fetchLever(board string) []Job {
 	}
 	var out []Job
 	for _, it := range items {
+		if isTooOld(it.CreatedAt) {
+			continue
+		}
 		if strings.ToLower(it.WorkplaceType) != "remote" && !isRemoteLocation(it.Categories.Location) {
 			continue
 		}
@@ -663,7 +724,6 @@ func fetchJobgether() []Job {
 		"golang",
 		"laravel",
 	}
-	cutoff := time.Now().UTC().Add(-90 * 24 * time.Hour)
 
 	seenID := make(map[string]bool)
 	var out []Job
@@ -708,7 +768,8 @@ func fetchJobgether() []Job {
 			if it.ID == "" || seenID[it.ID] || it.URL == "" {
 				continue
 			}
-			if t, err := time.Parse(time.RFC3339, it.PostedAt); err == nil && t.Before(cutoff) {
+			// Jobgether listings must have a valid recent timestamp
+			if t, ok := parseTimeString(it.PostedAt); !ok || time.Since(t) > maxJobAge {
 				continue
 			}
 			seenID[it.ID] = true
@@ -735,6 +796,74 @@ func fetchJobgether() []Job {
 	}
 
 	return out
+}
+
+// --- Freshness & HTTP Helpers ---
+
+func parseTimeString(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}, false
+	}
+	if f, err := strconv.ParseFloat(s, 64); err == nil && f > 0 {
+		return unixToTime(int64(f)), true
+	}
+	layouts := []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02T15:04:05",
+		"2006-01-02 15:04:05",
+		"2006-01-02 15:04:05 MST",
+		"2006-01-02 15:04:05 -0700",
+		"2006-01-02",
+		time.RFC1123Z,
+		time.RFC1123,
+		"Mon, 2 Jan 2006 15:04:05 -0700",
+		"Mon, 2 Jan 2006 15:04:05 MST",
+		time.RFC822Z,
+		time.RFC822,
+	}
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, s); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
+func parseRawTime(raw json.RawMessage) (time.Time, bool) {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return time.Time{}, false
+	}
+	if strings.HasPrefix(s, "\"") {
+		var str string
+		if err := json.Unmarshal(raw, &str); err != nil {
+			return time.Time{}, false
+		}
+		return parseTimeString(str)
+	}
+	if f, err := strconv.ParseFloat(s, 64); err == nil && f > 0 {
+		return unixToTime(int64(f)), true
+	}
+	return time.Time{}, false
+}
+
+func unixToTime(ts int64) time.Time {
+	if ts > 1_000_000_000_000 {
+		ts /= 1000 // normalize milliseconds to seconds
+	}
+	return time.Unix(ts, 0).UTC()
+}
+
+func isTooOld(raw json.RawMessage) bool {
+	t, ok := parseRawTime(raw)
+	return ok && time.Since(t) > maxJobAge
+}
+
+func isTooOldString(s string) bool {
+	t, ok := parseTimeString(s)
+	return ok && time.Since(t) > maxJobAge
 }
 
 func getBytes(url string) ([]byte, error) {
