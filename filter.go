@@ -11,6 +11,7 @@ import (
 var (
 	htmlTagRe = regexp.MustCompile(`<[^>]*>`)
 	spaceRe   = regexp.MustCompile(`\s+`)
+	goLangRe  = regexp.MustCompile(`\bGo\b`)
 )
 
 func cleanText(s string) string {
@@ -19,15 +20,46 @@ func cleanText(s string) string {
 	return strings.TrimSpace(spaceRe.ReplaceAllString(s, " "))
 }
 
+func truncateRunes(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	return string(r[:max])
+}
+
+func truncateEllipsis(s string, max int) string {
+	r := []rune(s)
+	if len(r) <= max {
+		return s
+	}
+	if max <= 3 {
+		return string(r[:max])
+	}
+	return string(r[:max-3]) + "..."
+}
+
+func headTailRunes(s string, head, tail int) string {
+	r := []rune(s)
+	if len(r) <= head+tail {
+		return s
+	}
+	return string(r[:head]) + "\n...\n" + string(r[len(r)-tail:])
+}
+
 func stage1Filter(j Job) (bool, []string) {
+	cleanDesc := cleanText(j.Description)
+	rawCombined := j.Title + "\n" + j.Location + "\n" + cleanDesc
+
 	titleLower := strings.ToLower(j.Title)
 	locLower := strings.ToLower(j.Location)
-	descLower := strings.ToLower(cleanText(j.Description))
+	descLower := strings.ToLower(cleanDesc)
 	combined := " " + titleLower + "\n" + locLower + "\n" + descLower + " "
 
 	descClaimsGlobal := strings.Contains(descLower, "global remote") ||
 		strings.Contains(descLower, "remote globally") ||
-		strings.Contains(descLower, "worldwide") ||
+		strings.Contains(descLower, "remote worldwide") ||
+		strings.Contains(descLower, "work from anywhere") ||
 		strings.Contains(descLower, "anywhere in the world")
 
 	if isBlockedLocation(j.Location) && !descClaimsGlobal {
@@ -81,6 +113,10 @@ func stage1Filter(j Job) (bool, []string) {
 			}
 		}
 	}
+	if !seenTech["golang"] && goLangRe.MatchString(rawCombined) {
+		seenTech["go"] = true
+		matched = append(matched, "go")
+	}
 	if len(matched) == 0 {
 		return false, nil
 	}
@@ -130,6 +166,11 @@ func isBlockedLocation(loc string) bool {
 	l := strings.ToLower(strings.TrimSpace(loc))
 	if l == "" {
 		return false
+	}
+	// Block explicit hybrid/onsite locations outside Indonesia
+	if !strings.Contains(l, "indonesia") &&
+		(strings.Contains(l, "hybrid") || strings.Contains(l, "on-site") || strings.Contains(l, "onsite")) {
+		return true
 	}
 	// Explicit global/Indonesia-compatible location labels always pass
 	if l == "anywhere" {
