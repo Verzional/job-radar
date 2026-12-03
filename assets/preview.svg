@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="344" viewBox="0 0 720 344">
+  <defs>
+    <style>
+      .ui { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    </style>
+    <clipPath id="embed-1">
+      <rect x="72" y="66" width="624" height="124" rx="4" />
+    </clipPath>
+    <clipPath id="embed-2">
+      <rect x="72" y="200" width="624" height="124" rx="4" />
+    </clipPath>
+  </defs>
+
+  
+  <rect x="0" y="0" width="720" height="344" rx="10" fill="#313338" />
+  <rect x="0.5" y="0.5" width="719" height="343" rx="9.5" fill="none" stroke="#3F4147" />
+
+  
+  <circle cx="38" cy="38" r="20" fill="#5865F2" />
+  <g transform="translate(26.24, 29.09) scale(0.185)">
+    <path fill="#FFFFFF" d="M107.7,8.07A105.15,105.15,0,0,0,81.47,0a72.06,72.06,0,0,0-3.36,6.83A97.68,97.68,0,0,0,49,6.83,72.37,72.37,0,0,0,45.64,0,105.89,105.89,0,0,0,19.39,8.09C2.79,32.65-1.71,56.6.54,80.21h0A105.73,105.73,0,0,0,32.71,96.36,77.7,77.7,0,0,0,39.6,85.25a68.42,68.42,0,0,1-10.85-5.18c.91-.66,1.8-1.34,2.66-2a75.57,75.57,0,0,0,64.32,0c.87.71,1.76,1.39,2.66,2a68.68,68.68,0,0,1-10.87,5.19,77,77,0,0,0,6.89,11.1A105.25,105.25,0,0,0,126.6,80.22h0C129.24,52.84,122.09,29.11,107.7,8.07ZM42.45,65.69C36.18,65.69,31,60,31,53s5-12.74,11.43-12.74S54,46,53.89,53,48.84,65.69,42.45,65.69Zm42.24,0C78.41,65.69,73.25,60,73.25,53s5-12.74,11.44-12.74S96.23,46,96.12,53,91.08,65.69,84.69,65.69Z" />
+  </g>
+
+  
+  <text x="72" y="33" class="ui" font-size="15" font-weight="600" fill="#F2F3F5">Job Radar</text>
+  <rect x="151" y="20" width="30" height="16" rx="3" fill="#5865F2" />
+  <text x="166" y="31.5" text-anchor="middle" class="ui" font-size="10" font-weight="700" fill="#FFFFFF">APP</text>
+  <text x="189" y="33" class="ui" font-size="12" fill="#949BA4">Today at 9:00 AM</text>
+
+  
+  <text x="72" y="55" class="ui" font-size="15" font-weight="700" fill="#F2F3F5">Daily Job Radar - Mon, 12 Oct 2026 (2 matches)</text>
+
+  
+  <g clip-path="url(#embed-1)">
+    <rect x="72" y="66" width="624" height="124" fill="#2B2D31" />
+    <rect x="72" y="66" width="4" height="124" fill="#2ECC71" />
+  </g>
+  <rect x="72.5" y="66.5" width="623" height="123" rx="3.5" fill="none" stroke="#232428" />
+
+  <text x="92" y="92" class="ui" font-size="15" font-weight="600" fill="#00A8FC">[APPLY] Acme Cloud - Full-Stack Software Engineer</text>
+  <text x="92" y="118" class="ui" font-size="13.5" fill="#DBDEE1">
+    <tspan font-weight="700" fill="#F2F3F5">Location:</tspan> Worldwide | <tspan font-weight="700" fill="#F2F3F5">Source:</tspan> Ashby
+  </text>
+  <text x="92" y="142" class="ui" font-size="13.5" font-weight="700" fill="#F2F3F5">Stack:</text>
+  <rect x="140" y="127" width="306" height="20" rx="3" fill="#1E1F22" stroke="#383A40" stroke-width="0.75" />
+  <text x="147" y="141" class="mono" font-size="12" fill="#DBDEE1">typescript, react, next.js, go, postgres</text>
+  <text x="92" y="166" class="ui" font-size="13.5" fill="#DBDEE1">
+    <tspan font-weight="700" fill="#F2F3F5">Note:</tspan> Paid, global remote, strong fit across TypeScript, Go, and SQL.
+  </text>
+
+  
+  <g clip-path="url(#embed-2)">
+    <rect x="72" y="200" width="624" height="124" fill="#2B2D31" />
+    <rect x="72" y="200" width="4" height="124" fill="#F1C40F" />
+  </g>
+  <rect x="72.5" y="200.5" width="623" height="123" rx="3.5" fill="none" stroke="#232428" />
+
+  <text x="92" y="226" class="ui" font-size="15" font-weight="600" fill="#00A8FC">[STRETCH] Northwind Labs - Backend Engineer (Platform)</text>
+  <text x="92" y="252" class="ui" font-size="13.5" fill="#DBDEE1">
+    <tspan font-weight="700" fill="#F2F3F5">Location:</tspan> Remote (APAC / EU) | <tspan font-weight="700" fill="#F2F3F5">Source:</tspan> Greenhouse
+  </text>
+  <text x="92" y="276" class="ui" font-size="13.5" font-weight="700" fill="#F2F3F5">Stack:</text>
+  <rect x="140" y="261" width="178" height="20" rx="3" fill="#1E1F22" stroke="#383A40" stroke-width="0.75" />
+  <text x="147" y="275" class="mono" font-size="12" fill="#DBDEE1">go, postgresql, docker</text>
+  <text x="92" y="300" class="ui" font-size="13.5" fill="#DBDEE1">
+    <tspan font-weight="700" fill="#F2F3F5">Note:</tspan> Paid, remote-eligible with flexible overlap; asks for 3-4 YoE.
+  </text>
+</svg>
