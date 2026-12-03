@@ -15,6 +15,37 @@ import (
 
 var httpClient = &http.Client{Timeout: 20 * time.Second}
 
+func sourcePriority(src string) int {
+	switch src {
+	case "Greenhouse", "Ashby", "Workable", "Recruitee", "Lever":
+		return 2 // Prefer direct ATS boards over aggregators
+	default:
+		return 1
+	}
+}
+
+func normalizeKeyPart(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func dedupeKey(company, title string) string {
+	if strings.EqualFold(strings.TrimSpace(company), "HN Startup") {
+		return ""
+	}
+	c := normalizeKeyPart(company)
+	t := normalizeKeyPart(title)
+	if c == "" || t == "" {
+		return ""
+	}
+	return c + "|" + t
+}
+
 func fetchAllSources() ([]Job, map[string]*SourceStat) {
 	type task func() []Job
 	var tasks []task
@@ -75,6 +106,7 @@ func fetchAllSources() ([]Job, map[string]*SourceStat) {
 		wg      sync.WaitGroup
 		allJobs []Job
 		seenURL = make(map[string]bool)
+		byKey   = make(map[string]int)
 		stats   = make(map[string]*SourceStat)
 	)
 
@@ -95,6 +127,22 @@ func fetchAllSources() ([]Job, map[string]*SourceStat) {
 					}
 					seenURL[u] = true
 					j.URL = u
+
+					if key := dedupeKey(j.Company, j.Title); key != "" {
+						if idx, exists := byKey[key]; exists {
+							if sourcePriority(j.Source) > sourcePriority(allJobs[idx].Source) {
+								stats[allJobs[idx].Source].Fetched--
+								allJobs[idx] = j
+								if stats[j.Source] == nil {
+									stats[j.Source] = &SourceStat{}
+								}
+								stats[j.Source].Fetched++
+							}
+							continue
+						}
+						byKey[key] = len(allJobs)
+					}
+
 					allJobs = append(allJobs, j)
 					if stats[j.Source] == nil {
 						stats[j.Source] = &SourceStat{}
@@ -440,20 +488,27 @@ func fetchHNHiring() []Job {
 		// HN job ads put "Company | Role | Location | REMOTE" before the first <p>
 		firstPara, _, _ := strings.Cut(c.Text, "<p>")
 		header := cleanText(firstPara)
-		parts := strings.Split(header, "|")
+		headerLower := strings.ToLower(header)
+		if (strings.Contains(headerLower, "onsite") ||
+			strings.Contains(headerLower, "on-site") ||
+			strings.Contains(headerLower, "hybrid")) &&
+			!strings.Contains(headerLower, "or remote") &&
+			!strings.Contains(headerLower, "remote or") &&
+			!strings.Contains(headerLower, "remote ok") &&
+			!strings.Contains(headerLower, "remote/onsite") &&
+			!strings.Contains(headerLower, "onsite/remote") {
+			continue
+		}
 
+		parts := strings.Split(header, "|")
 		company := "HN Startup"
 		title := header
 		if len(parts) >= 2 {
 			company = strings.TrimSpace(parts[0])
 			title = strings.TrimSpace(strings.Join(parts[1:], " | "))
 		}
-		if len(company) > 60 {
-			company = company[:60]
-		}
-		if len(title) > 140 {
-			title = title[:140]
-		}
+		company = truncateRunes(company, 60)
+		title = truncateRunes(title, 140)
 		out = append(out, Job{
 			Source:      "HN",
 			Company:     company,
