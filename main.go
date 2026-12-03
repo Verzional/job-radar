@@ -49,7 +49,6 @@ func main() {
 		ok, matched := stage1Filter(j)
 		if !ok {
 			stage1Dropped++
-			seen[j.URL] = nowStr
 			continue
 		}
 		j.MatchedTech = matched
@@ -67,9 +66,10 @@ func main() {
 	fmt.Printf("Stage-1 survivors: %d new jobs to triage.\n", len(candidates))
 
 	var (
-		triaged  []Job
-		matches  []Job
-		llmCalls int
+		triaged       []Job
+		matches       []Job
+		llmCalls      int
+		lastUsedModel string
 	)
 
 	if geminiKey == "" {
@@ -92,7 +92,11 @@ func main() {
 			batch := candidates[i:end]
 
 			if llmCalls > 0 {
-				time.Sleep(4 * time.Second)
+				if lastUsedModel != "" && !isLiteModel(lastUsedModel) {
+					time.Sleep(13 * time.Second)
+				} else {
+					time.Sleep(4 * time.Second)
+				}
 			}
 			llmCalls++
 
@@ -100,11 +104,12 @@ func main() {
 			if err != nil {
 				fmt.Printf("Gemini batch %d failed: %v\n", llmCalls, err)
 				if allExhausted {
-					fmt.Println("All Gemini models exhausted daily quota — stopping triage.")
+					fmt.Println("All Gemini models exhausted daily quota - stopping triage.")
 					break
 				}
 				continue
 			}
+			lastUsedModel = usedModel
 
 			for idx, j := range batch {
 				res, ok := results[idx]
@@ -125,7 +130,7 @@ func main() {
 					stats[j.Source].Skip++
 				}
 
-				fmt.Printf("  [%s] (%s) %s — %s (%s): %s\n", j.Verdict, usedModel, j.Company, j.Title, j.Location, j.Reason)
+				fmt.Printf("  [%s] (%s) %s - %s (%s): %s\n", j.Verdict, usedModel, j.Company, j.Title, j.Location, j.Reason)
 				triaged = append(triaged, j)
 				if j.Verdict == "APPLY" || (includeStretch && j.Verdict == "STRETCH") {
 					matches = append(matches, j)
@@ -149,7 +154,7 @@ func main() {
 	if *dryRun || webhookURL == "" {
 		fmt.Println("Dry-run or DISCORD_WEBHOOK_URL unset. Matches:")
 		for _, m := range matches {
-			fmt.Printf("[%s] %s — %s (%s)\n  %s\n  %s\n\n", m.Verdict, m.Company, m.Title, m.Location, m.Reason, m.URL)
+			fmt.Printf("[%s] %s - %s (%s)\n  %s\n  %s\n\n", m.Verdict, m.Company, m.Title, m.Location, m.Reason, m.URL)
 		}
 		return
 	}
