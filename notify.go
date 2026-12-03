@@ -39,7 +39,8 @@ func sendDiscordDigest(webhookURL string, jobs []Job) error {
 			}
 			loc := j.Location
 			if loc == "" {
-				loc = "Remote / Unspecified"
+				title := fmt.Sprintf("[%s] %s - %s", badge, j.Company, strings.TrimSpace(j.Title))
+				title = truncateEllipsis(title, 250)
 			}
 			title := fmt.Sprintf("[%s] %s — %s", badge, j.Company, strings.TrimSpace(j.Title))
 			if len(title) > 250 {
