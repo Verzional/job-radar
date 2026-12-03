@@ -4,9 +4,10 @@ import "time"
 
 const (
 	seenPath         = "seen.json"
-	batchSize        = 6
-	maxBatchesPerRun = 6 // 36 jobs/run × 2 runs/day = 72 jobs/day
-	maxDescChars     = 1800
+	batchSize        = 10
+	maxBatchesPerRun = 5 // 50 jobs/run x 2 runs/day = 100 jobs/day
+	descHeadRunes    = 1800
+	descTailRunes    = 1400
 	seenTTL          = 90 * 24 * time.Hour
 	maxJobAge        = 45 * 24 * time.Hour // Drop stale listings older than 45 days
 )

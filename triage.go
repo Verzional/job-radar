@@ -17,12 +17,16 @@ type TriageClient struct {
 	httpClient *http.Client
 }
 
+func isLiteModel(model string) bool {
+	return strings.Contains(strings.ToLower(model), "lite")
+}
+
 func newTriageClient(apiKey string, models []string) *TriageClient {
 	return &TriageClient{
 		apiKey:     apiKey,
 		models:     models,
 		exhausted:  make(map[string]bool),
-		httpClient: &http.Client{Timeout: 45 * time.Second},
+		httpClient: &http.Client{Timeout: 60 * time.Second},
 	}
 }
 
@@ -56,9 +60,12 @@ func (tc *TriageClient) TriageBatch(batch []Job) (map[int]TriageResult, string, 
 			break
 		}
 		lastErr = err
-		if quotaHit {
+		errStr := err.Error()
+		if quotaHit || strings.Contains(errStr, "HTTP 404") || strings.Contains(errStr, "HTTP 403") {
 			tc.exhausted[model] = true
-			fmt.Printf("  Model %s daily quota exhausted — failing over to next model.\n", model)
+			fmt.Printf("  Model %s unavailable (%v) - disabling for this run.\n", model, err)
+		} else {
+			fmt.Printf("  Model %s failed (%v) - failing over to next model.\n", model, err)
 		}
 	}
 
@@ -76,10 +83,7 @@ func (tc *TriageClient) TriageBatch(batch []Job) (map[int]TriageResult, string, 
 func buildTriagePrompt(batch []Job) string {
 	var jobsBlock strings.Builder
 	for idx, j := range batch {
-		desc := cleanText(j.Description)
-		if len(desc) > maxDescChars {
-			desc = desc[:maxDescChars]
-		}
+		desc := headTailRunes(cleanText(j.Description), descHeadRunes, descTailRunes)
 		fmt.Fprintf(&jobsBlock, "--- JOB %d ---\nCompany: %s\nTitle: %s\nLocation: %s\nDescription: %s\n\n",
 			idx, j.Company, j.Title, j.Location, desc)
 	}
@@ -93,11 +97,9 @@ func buildTriagePrompt(batch []Job) string {
 Strict classification rules:
 - SKIP ONLY if:
 1. Unpaid, volunteer, equity-only, or academic-credit-only.
-2. Explicitly restricts hiring/residency/work-authorization to specific countries/regions excluding Indonesia (e.g., US-only, EU-only, UK-only, Canada-only, Australia-only, India-only, Japan-only, Thailand-only, Philippines-only, hybrid/on-site outside Indonesia). Do NOT skip "Asia Only", "APAC", or "Southeast Asia" roles—Indonesia is included.
-3. Explicitly requires 5+ years of experience, Senior/Staff/Lead/Principal level, or fluency in a non-English language. Do NOT skip roles asking for 3-4 or 4+ years of experience—mark those STRETCH instead.
-4. Core role is unrelated (mobile-only, DevOps/SRE-only, ML/data-only, Python-only, Ruby/Java/C#/.NET-only) or is primarily Product Management (writing specs/roadmaps) or QA rather than hands-on software engineering.
-- APPLY if paid, 0-3 YoE (or no strict YoE floor), fits TypeScript/React/Next.js/Node.js/Go/Laravel/SQL, and explicitly allows worldwide, global, Asia, Southeast Asia, APAC, or Indonesia remote work.
-- STRETCH if paid and fits the stack, and EITHER says "Remote" without specifying country eligibility OR asks for 3-4 or 4+ years of experience without requiring 5+ years or Senior/Staff/Lead level (or EST/PST/CET timezone overlap without a residency lock).
+2. Explicitly restricts hiring/residency/work-authorization to specific countries/regions excluding Indonesia (e.g., US-only, EU-only, UK-only, Canada-only, Australia-only, India-only, Japan-only, Thailand-only, Philippines-only, hybrid/on-site outside Indonesia). Do NOT skip "Asia Only", "APAC", or "Southeast Asia" roles (Indonesia is included).
+3. Explicitly requires 5+ years of experience, Senior/Staff/Lead/Principal level, or fluency in a non-English language. Do NOT skip roles asking for 3-4 or 4+ years of experience (mark those STRETCH instead).
+4. Core role is unrelated (mobile-only, DevOps/SRE-only, ML/data-only, Python-only, Rust-only, C/C++-only, Ruby/Java/C#/.NET-only) or is primarily Product Management (writing specs/roadmaps) or QA rather than hands-on software engineering.
 
 Return ONLY a JSON array with one object per job:
 [{"id": 0, "verdict": "APPLY"|"STRETCH"|"SKIP", "reason": "max 15 words covering pay/location/YoE fit"}]
@@ -106,7 +108,7 @@ Return ONLY a JSON array with one object per job:
 }
 
 func (tc *TriageClient) callGeminiModel(model, prompt string) ([]byte, bool, error) {
-	useThinking := !strings.Contains(strings.ToLower(model), "lite")
+	useThinking := !isLiteModel(model)
 	body, quotaHit, err := tc.postGemini(model, prompt, useThinking)
 	// If a model rejects thinkingConfig with 400, retry once without it
 	if err != nil && useThinking && strings.Contains(err.Error(), "HTTP 400") && strings.Contains(strings.ToLower(err.Error()), "thinking") {
@@ -118,6 +120,21 @@ func (tc *TriageClient) callGeminiModel(model, prompt string) ([]byte, bool, err
 func (tc *TriageClient) postGemini(model, prompt string, includeThinking bool) ([]byte, bool, error) {
 	genConfig := map[string]any{
 		"responseMimeType": "application/json",
+		"responseSchema": map[string]any{
+			"type": "ARRAY",
+			"items": map[string]any{
+				"type": "OBJECT",
+				"properties": map[string]any{
+					"id": map[string]any{"type": "INTEGER"},
+					"verdict": map[string]any{
+						"type": "STRING",
+						"enum": []string{"APPLY", "STRETCH", "SKIP"},
+					},
+					"reason": map[string]any{"type": "STRING"},
+				},
+				"required": []string{"id", "verdict", "reason"},
+			},
+		},
 	}
 	if includeThinking {
 		genConfig["thinkingConfig"] = map[string]any{
@@ -155,14 +172,22 @@ func (tc *TriageClient) postGemini(model, prompt string, includeThinking bool) (
 				return body, false, nil
 			}
 			bodyStr := string(body)
+			bodyLower := strings.ToLower(bodyStr)
 			lastErr = fmt.Errorf("[%s] HTTP %d: %s", model, resp.StatusCode, bodyStr)
 
-			if resp.StatusCode == http.StatusTooManyRequests &&
-				(strings.Contains(bodyStr, "PerDay") || strings.Contains(bodyStr, "per day")) {
-				return nil, true, lastErr
+			if resp.StatusCode == http.StatusTooManyRequests {
+				if strings.Contains(bodyLower, "perday") || strings.Contains(bodyLower, "per day") || strings.Contains(bodyLower, "daily") {
+					return nil, true, lastErr
+				}
+				// RPM cap hit: one short retry, then fail over quickly to the next model
+				if attempt == 0 {
+					time.Sleep(2 * time.Second)
+					continue
+				}
+				return nil, false, lastErr
 			}
 			// Fail over immediately on 400/401/403/404
-			if resp.StatusCode != 429 && resp.StatusCode != 500 && resp.StatusCode != 502 && resp.StatusCode != 503 && resp.StatusCode != 504 {
+			if resp.StatusCode != 500 && resp.StatusCode != 502 && resp.StatusCode != 503 && resp.StatusCode != 504 {
 				return nil, false, lastErr
 			}
 		}
@@ -179,7 +204,8 @@ func parseTriageResponse(body []byte) (map[int]TriageResult, error) {
 		Candidates []struct {
 			Content struct {
 				Parts []struct {
-					Text string `json:"text"`
+					Text    string `json:"text"`
+					Thought bool   `json:"thought"`
 				} `json:"parts"`
 			} `json:"content"`
 		} `json:"candidates"`
@@ -187,11 +213,21 @@ func parseTriageResponse(body []byte) (map[int]TriageResult, error) {
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return nil, err
 	}
-	if len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
+	if len(parsed.Candidates) == 0 {
 		return nil, fmt.Errorf("empty response from Gemini")
 	}
 
-	rawJSON := strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text)
+	var rawJSON string
+	for _, p := range parsed.Candidates[0].Content.Parts {
+		if p.Thought || strings.TrimSpace(p.Text) == "" {
+			continue
+		}
+		rawJSON = strings.TrimSpace(p.Text)
+	}
+	if rawJSON == "" {
+		return nil, fmt.Errorf("no non-thought text part in Gemini response")
+	}
+
 	rawJSON = strings.TrimPrefix(rawJSON, "```json")
 	rawJSON = strings.TrimPrefix(rawJSON, "```")
 	rawJSON = strings.TrimSuffix(rawJSON, "```")

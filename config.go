@@ -1,12 +1,13 @@
 package main
 
 var (
-	// Option A: Gemini Lite-first ladder (separate RPD buckets + faster latency)
+	// Accuracy-first ladder (separate RPD buckets; override via GEMINI_MODELS for Lite-first)
 	defaultGeminiModels = []string{
-		"gemini-3.1-flash-lite",
-		"gemini-3.5-flash-lite",
-		"gemini-3.6-flash",
 		"gemini-3.8-flash",
+		"gemini-4-hydrogen",
+		"gemini-3.5-flash-lite",
+		"gemini-3.1-flash-lite",
+		"gemini-3.6-flash",
 	}
 
 	// Target role keywords (must match at least one in the title)
@@ -21,10 +22,10 @@ var (
 		"react developer", "next.js developer",
 	}
 
-	// Core stack (must match at least one in title/location/description)
+	// Core stack (case-insensitive; standalone "Go" is matched case-sensitively in filter.go)
 	stackKeywords = []string{
 		"typescript", "node.js", "nodejs", "react", "next.js", "nextjs",
-		"golang", " go ", "laravel", "php", "postgres", "postgresql", "mysql",
+		"golang", "laravel", "php", "postgres", "postgresql", "mysql",
 	}
 
 	titleBlockers = []string{
